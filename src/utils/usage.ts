@@ -9,6 +9,7 @@ export const PURPOSE_LABELS: Record<string, string> = {
   knowledge: '知识点标注',
   difficulty: '难度评估',
   similar: '相似题检索',
+  embed: '题目向量化',
 }
 
 export const SOURCE_LABELS: Record<string, string> = {

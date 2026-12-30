@@ -172,3 +172,13 @@ async def test_usage_is_recorded_per_attempt_under_the_model_that_answered(monke
     ok = rows[-1]
     assert (ok.prompt_tokens, ok.completion_tokens, ok.cached_tokens, ok.reasoning_tokens, ok.estimated) == (100, 20, 60, 5, False)
     assert all(r.estimated and r.prompt_tokens > 0 for r in rows[:3])
+
+
+@pytest.mark.parametrize("status,calls", [(402, 1), (429, 1 + llm.RETRIES)])
+async def test_rejected_requests_are_recorded_without_usage(monkeypatch, usage_rows, status, calls):
+    """额度用完、限流等被直接拒绝的请求没有推理，不能按输入 tokens 计费。"""
+    mock_llm(monkeypatch, lambda _: httpx.Response(status, text='{"error": {"message": "slow down"}}'))
+    with pytest.raises(llm.LLMError):
+        await llm.chat_json("系统", "用户", settings(), purpose="segment")
+    rows = usage_rows()
+    assert [(r.status, r.prompt_tokens, r.completion_tokens, r.estimated) for r in rows] == [("error", 0, 0, False)] * calls

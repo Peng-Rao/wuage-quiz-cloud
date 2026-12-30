@@ -7,13 +7,14 @@ export interface BreakdownItem {
   label: string
   /** 名称下方的补充说明 */
   sub?: string
-  value: number
+  /** 为 null 时表示缺少单价，金额未知（不是 0） */
+  value: number | null
 }
 
 const props = defineProps<{ items: BreakdownItem[]; format: (v: number) => string; empty?: string }>()
 
-const total = computed(() => props.items.reduce((a, b) => a + b.value, 0))
-const max = computed(() => Math.max(...props.items.map(i => i.value), 0))
+const total = computed(() => props.items.reduce((a, b) => a + (b.value ?? 0), 0))
+const max = computed(() => Math.max(...props.items.map(i => i.value ?? 0), 0))
 </script>
 
 <template>
@@ -25,11 +26,11 @@ const max = computed(() => Math.max(...props.items.map(i => i.value), 0))
         <small v-if="it.sub">{{ it.sub }}</small>
       </div>
       <div class="track" aria-hidden="true">
-        <span :style="{ width: max ? (it.value / max) * 100 + '%' : '0' }" />
+        <span v-if="it.value" :style="{ width: max ? (it.value / max) * 100 + '%' : '0' }" />
       </div>
       <div class="num">
-        <b>{{ format(it.value) }}</b>
-        <small>{{ total ? formatPercent(it.value / total) : '—' }}</small>
+        <b>{{ it.value == null ? '—' : format(it.value) }}</b>
+        <small>{{ it.value == null ? '缺少单价' : total ? formatPercent(it.value / total) : '—' }}</small>
       </div>
     </li>
   </ul>

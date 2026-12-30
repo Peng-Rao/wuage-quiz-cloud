@@ -177,8 +177,9 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 
 ### AI 用量与成本
 
-每次大模型 / MinerU 调用写入 `ai_usage` 表（`app/usage.py`），失败的调用也会记录。费用在查询时按当前单价计算，
-所以单价可以事后补填或调整，历史数据随之重算。单价请以厂商官网为准；未配置时只统计 tokens 与页数。
+每次大模型 / MinerU 调用写入 `ai_usage` 表（`app/usage.py`），失败的调用也会记录；被服务端直接拒绝的请求
+（HTTP 4xx，如额度用完、限流）不计费，用量记 0。费用在调用时按当时的单价计算并写入；当时还没有单价的调用，在下次抓取单价后自动补算
+（也可 `uv run python -m app.pricing --backfill`）。单价请以厂商官网为准；没有单价的调用只统计 tokens 与页数。
 
 ### 置信度
 

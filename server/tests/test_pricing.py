@@ -232,6 +232,15 @@ TENCENT_DOC = """<html><body>
 <h2>批量任务场景</h2>
 <table><tr><th>模型名称</th><th>条件 （token）</th><th>推理输入 （元/百万 tokens）</th><th>推理输出 （元/百万 tokens）</th></tr>
 <tr><td>Kimi K3</td><td>-</td><td>10</td><td>50</td></tr></table>
+<h3>向量模型</h3>
+<table><tr><th>模型名称</th><th>计费项</th><th>价格（元/百万 tokens）</th></tr>
+<tr><td>Kinfra-Text-Embedding-4b</td><td>文本输入</td><td>0.6</td></tr>
+<tr><td rowspan="3">Kinfra-VL-Embedding-8b</td><td>文本输入</td><td>0.6</td></tr>
+<tr><td>图片输入</td><td>0.9</td></tr>
+<tr><td>视频输入</td><td>1.8</td></tr></table>
+<h3>决策模型</h3>
+<table><tr><th>模型名称</th><th>计费项</th><th>价格（元/百万 tokens）</th></tr>
+<tr><td>Hy Decision Flash</td><td>推理输入</td><td>0.3</td></tr></table>
 </body></html>"""
 
 
@@ -254,6 +263,33 @@ def test_match_tencent_names():
     assert pricing.match_tencent(doc, "deepseek/deepseek-flash", names)[0]["input"] == 2  # 原厂直供
     assert pricing.match_tencent(doc, "deepseek-v4-flash-0731", {})[0]["input"] == 3  # 正式版
     assert pricing.match_tencent(doc, "qwen3.7-flash", {}) is None
+
+
+def test_tencent_embedding_models_are_priced_by_text_input(clean_prices, monkeypatch):
+    """向量模型在价格文档中单独一张表（没有输出价），曾因未解析而一直没有单价、费用显示为 0。"""
+    doc = pricing.parse_tencent_embeddings(TENCENT_DOC)
+    assert {n: (t[0]["input"], t[0]["output"]) for n, t in doc.items()} == {
+        "Kinfra-Text-Embedding-4b": (0.6, 0), "Kinfra-VL-Embedding-8b": (0.6, 0)}
+
+    model = "kinfra-vl-embedding-8b"
+    s = get_settings()
+    for k, v in {"llm_base_url": "https://tokenhub.tencentmaas.com/v1", "llm_api_key": "k", "llm_model": "kimi-k3",
+                 "vision_model": "", "embedding_provider": "multimodal", "embedding_model": model,
+                 "price_sources": ["tencent"], "price_billing_source": "auto", "llm_prices": {}}.items():
+        monkeypatch.setattr(s, k, v)
+    usage.record("llm", "embed", model, prompt_tokens=1_000_000)  # 抓取单价之前的调用
+    try:
+        lines = refresh(s, httpx.Client(transport=AllPages()))
+        assert any(x.startswith(f"*{model}：tencent CNY 输入 0.6") for x in lines)
+        pricing.backfill()
+        usage.record("llm", "embed", model, prompt_tokens=500_000)
+        with SessionLocal() as db:
+            rows = list(db.scalars(select(AiUsage).where(AiUsage.model == model).order_by(AiUsage.id)))
+        assert [(u.cost, u.currency) for u in rows] == [(pytest.approx(0.6), "CNY"), (pytest.approx(0.3), "CNY")]
+    finally:
+        with SessionLocal() as db:
+            db.execute(delete(AiUsage).where(AiUsage.model == model))
+            db.commit()
 
 
 def test_billing_source_and_tencent_peak_hours():

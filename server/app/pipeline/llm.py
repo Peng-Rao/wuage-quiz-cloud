@@ -5,7 +5,8 @@
   配置了 LLM_FALLBACK_MODEL 时，重试后仍失败（或额度用完、请求被拒）改用备用模型。
 - structured()：提示词 → 模型 → 宽松解析 JSON → Pydantic 校验 →（可选）调用方的语义检查；不合格时把错误发给模型重答一次，
   仍不合格才抛出 LLMError，由调用方降级（规则拆题、不标注等）。
-- 每次请求（含重试、重答、备用模型）都由回调写入 ai_usage，失败的请求按字符数估算用量。
+- 每次请求（含重试、重答、备用模型）都由回调写入 ai_usage，失败的请求按字符数估算用量；
+  被服务端直接拒绝的请求（HTTP 4xx：额度用完、限流、参数错误等）没有进行推理，不计费，用量记 0。
 """
 
 import json
@@ -264,7 +265,8 @@ class UsageCallback(BaseCallbackHandler):
         self._record(run_id, gen.text if gen else "", used, "ok")
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
-        self._record(run_id, "", None, "error")
+        rejected = isinstance(error, openai.APIStatusError) and 400 <= error.status_code < 500
+        self._record(run_id, "", Usage() if rejected else None, "error")
 
 
 # ---------------- 调用 ----------------

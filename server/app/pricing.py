@@ -302,6 +302,32 @@ def parse_tencent(page: str, region: str) -> dict[str, list[dict[str, Any]]]:
     return {n: sorted(t.values(), key=_tier_sort) for n, t in found.items()}
 
 
+def parse_tencent_embeddings(page: str) -> dict[str, list[dict[str, Any]]]:
+    """TokenHub 模型价格文档的「向量模型」表 → {模型名: 单价}（元 / 百万 tokens，不分地域）。
+    向量模型只按输入计费；调用时只发送文本，取「文本输入」一行，图片、视频输入的单价不用。"""
+    parser = _Tables()
+    parser.feed(page)
+    found: dict[str, list[dict[str, Any]]] = {}
+    for t in parser.tables:
+        if "向量模型" not in (t["heading"] or ""):
+            continue
+        grid = _grid(t["rows"])
+        head = [h.replace(" ", "") for h in grid[0]] if grid else []
+        c_item = next((i for i, h in enumerate(head) if h == "计费项"), None)
+        c_price = next((i for i, h in enumerate(head) if "价格" in h and "百万tokens" in h), None)
+        if c_item is None or c_price is None:
+            continue
+        for row in grid[1:]:
+            if len(row) <= max(c_item, c_price) or row[c_item].strip() != "文本输入":
+                continue
+            inp = _num(row[c_price])
+            if row[0].strip() and inp is not None:
+                found.setdefault(row[0].strip(), [{
+                    "max_input": None, "input": inp, "output": 0.0, "input_offpeak": None, "output_offpeak": None,
+                    "cached_input": None, "cached_input_offpeak": None, "mode": None}])
+    return found
+
+
 def match_tencent(doc: dict[str, list[dict[str, Any]]], model: str, names: dict[str, str]) -> list[dict[str, Any]] | None:
     """API 模型 id → 文档中的单价。优先用 /v1/models 返回的显示名；带厂商前缀的 id（deepseek/…）对应「原厂直供」。"""
     direct = "/" in model
@@ -328,7 +354,10 @@ def fetch_sources(settings: Settings, client: httpx.Client | None = None) -> tup
             doc = parse_tencent(r.text, settings.price_tencent_region)
             if not doc:
                 warnings.append(f"TokenHub 价格文档未解析到「{settings.price_tencent_region}」的语言模型单价，页面可能已改版")
-            out["tencent"] = {"_doc": doc, "_names": _tokenhub_names(settings, client)}
+            embeddings = parse_tencent_embeddings(r.text)
+            if not embeddings:
+                warnings.append("TokenHub 价格文档未解析到向量模型单价，页面可能已改版")
+            out["tencent"] = {"_doc": {**embeddings, **doc}, "_names": _tokenhub_names(settings, client)}
         except httpx.HTTPError as e:
             warnings.append(f"TokenHub 价格文档抓取失败：{e}")
     if "aliyun" in settings.price_sources:
@@ -381,9 +410,10 @@ def cost_sources(settings: Settings) -> list[str]:
 
 
 def tracked_models(s: Session, settings: Settings) -> list[str]:
-    """需要单价的模型：当前配置的文字 / 看图模型与历史上调用过的模型。"""
+    """需要单价的模型：当前配置的文字 / 看图 / 在线向量模型与历史上调用过的模型。"""
+    embedding = settings.embedding_model if settings.embedding_provider != "huggingface" else ""
     used = s.scalars(select(AiUsage.model).where(AiUsage.provider == "llm").distinct())
-    return sorted({m for m in (settings.llm_model, settings.vision_model) if m} | set(used))
+    return sorted({m for m in (settings.llm_model, settings.vision_model, embedding) if m} | set(used))
 
 
 def _spec(row: ModelPrice) -> tuple:

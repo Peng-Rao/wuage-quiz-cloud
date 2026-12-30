@@ -366,8 +366,8 @@ PRICE_CHECK_INTERVAL = 3600
 
 
 async def price_refresh_loop() -> None:
-    """定时抓取模型单价写入 model_price；失败只记日志，下次再试。"""
-    from .pricing import claim_refresh, refresh
+    """定时抓取模型单价写入 model_price，并为当时还没有单价的调用补算费用；失败只记日志，下次再试。"""
+    from .pricing import backfill, claim_refresh, refresh
 
     while True:
         try:
@@ -375,6 +375,9 @@ async def price_refresh_loop() -> None:
             if await asyncio.to_thread(claim_refresh, s):
                 lines = await asyncio.to_thread(refresh, s)
                 log.info("已更新模型单价：%s", "；".join(lines))
+                priced, missing = await asyncio.to_thread(backfill)
+                if priced or missing:
+                    log.info("已为 %d 次调用补算费用，%d 次仍无单价", priced, missing)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001

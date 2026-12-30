@@ -5,7 +5,7 @@ import LoadingState from '@/components/LoadingState.vue'
 import CostBarChart, { type ChartBar } from '@/components/cost/CostBarChart.vue'
 import BreakdownList, { type BreakdownItem } from '@/components/cost/BreakdownList.vue'
 import {
-  PURPOSE_LABELS, SOURCE_LABELS, formatCost, formatDuration, formatPercent, formatTokens,
+  PURPOSE_LABELS, SOURCE_LABELS, formatCost, formatDuration, formatPercent, formatTokens, pricingNote,
 } from '@/utils/usage'
 
 // 管理后台复用本页：传入后台的接口与标签
@@ -118,14 +118,16 @@ function tokensSub(b: CostBreakdown): string {
   else parts.push(`${formatTokens(b.promptTokens + b.completionTokens)} tokens`)
   return parts.join(' · ')
 }
+/** 全部调用都缺少单价时金额未知，不显示成 ¥0.00 */
+const costOf = (b: CostBreakdown) => (b.calls && b.unpricedCalls === b.calls ? null : b.cost)
 const purposeItems = computed<BreakdownItem[]>(() => (d.value?.byPurpose ?? []).map(b => ({
-  key: b.key, label: PURPOSE_LABELS[b.key] ?? b.key, sub: tokensSub(b), value: b.cost,
+  key: b.key, label: PURPOSE_LABELS[b.key] ?? b.key, sub: tokensSub(b), value: costOf(b),
 })))
 const userItems = computed<BreakdownItem[]>(() => (d.value?.byUser ?? []).map(b => ({
-  key: b.key || '-', label: b.label, sub: `${b.jobs} 份试卷 · ${tokensSub(b)}`, value: b.cost,
+  key: b.key || '-', label: b.label, sub: `${b.jobs} 份试卷 · ${tokensSub(b)}`, value: costOf(b),
 })))
 const subjectItems = computed<BreakdownItem[]>(() => (d.value?.bySubject ?? []).map(b => ({
-  key: b.key || '-', label: b.label, sub: `${b.jobs} 份试卷 · ${tokensSub(b)}`, value: b.cost,
+  key: b.key || '-', label: b.label, sub: `${b.jobs} 份试卷 · ${tokensSub(b)}`, value: costOf(b),
 })))
 
 const STATUS: Record<string, string> = { done: '已完成', failed: '失败', running: '解析中', queued: '排队中', canceled: '已取消' }
@@ -183,7 +185,8 @@ function cachedText(p: ModelPrice): string {
             <template v-if="delta != null">较上期 <b :class="delta > 0 ? 'up' : 'down'">{{ delta > 0 ? '↑' : delta < 0 ? '↓' : '' }}{{ formatPercent(Math.abs(delta)) }}</b>（{{ money(d.previousCost) }}）</template>
             <template v-else>上期（{{ shortDate(d.previousStart) }}–{{ shortDate(d.previousEnd) }}）无可比费用</template>
           </span>
-          <span class="kpi-sub">大模型 {{ money(d.summary.llmCost ?? 0) }} · MinerU {{ money(d.summary.mineruCost ?? 0) }}</span>
+          <span class="kpi-sub">大模型 {{ money(d.summary.llmCost) }} · MinerU {{ money(d.summary.mineruCost) }}</span>
+          <span v-if="pricingNote(d.summary)" class="kpi-sub warn">{{ pricingNote(d.summary) }}</span>
         </div>
         <div class="card kpi">
           <span class="kpi-label">日均费用</span>
@@ -263,8 +266,8 @@ function cachedText(p: ModelPrice): string {
                 </template>
                 <td>{{ m.errors || '—' }}</td>
                 <td>{{ m.calls > m.unpricedCalls ? money(m.cost / (m.calls - m.unpricedCalls)) : '—' }}</td>
-                <td><b>{{ money(m.cost) }}</b></td>
-                <td>{{ d.summary.cost ? formatPercent(m.cost / d.summary.cost) : '—' }}</td>
+                <td><b>{{ money(costOf(m)) }}</b></td>
+                <td>{{ d.summary.cost && costOf(m) != null ? formatPercent(m.cost / d.summary.cost) : '—' }}</td>
               </tr>
               <tr v-if="!d.byModel.length"><td colspan="9" class="muted">区间内没有调用</td></tr>
             </tbody>
@@ -365,6 +368,7 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .kpi-num small { font-size: 13px; font-weight: 400; color: var(--c-text-3); }
 .hero .kpi-num { font-size: 32px; color: var(--c-primary); }
 .kpi-sub { font-size: 12px; color: var(--c-text-3); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.kpi-sub.warn { color: var(--c-warn); }
 .kpi-sub b { font-weight: 600; color: var(--c-ink); }
 
 .block { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }

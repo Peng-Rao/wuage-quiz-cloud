@@ -191,7 +191,7 @@ POST /api/parse-jobs/{id}/commit    → 入校本题库
 
 - 每次大模型调用记录输入 / 输出 / 思考 / 缓存命中 tokens 与耗时；MinerU 按解析页数记录（解析完成即记，下载结果失败也计入）。
 - 大模型流式请求带 `stream_options.include_usage`，从最后一个数据块读取用量；服务端未返回时按字符数估算，`estimated=true`。
-- 失败的调用同样记录（`status=error`），多数厂商对失败请求仍按输入计费。
+- 失败的调用同样记录（`status=error`），多数厂商对中途失败的请求仍按输入计费；被直接拒绝的请求（HTTP 4xx，如额度用完）不计费，用量记 0。
 - 费用不落库，查询时按服务端配置的单价计算（`LLM_PRICES` 按模型名，元 / 百万 tokens；`MINERU_PRICE_PER_PAGE` 元 / 页）。
   未配置单价时 `cost=null`；部分缺失时 `priced=false`，`unpricedModels` 列出缺少单价的模型。
 - `ParseJob.usage` 为本任务的 `UsageSummary`，随 SSE 推送；`UsageOverview` 给出每份试卷、每页、每题的平均成本，用于估算后续费用。
