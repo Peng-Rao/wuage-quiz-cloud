@@ -8,7 +8,7 @@ import MathText from '@/components/MathText.vue'
 import { GRADES, PAPER_TYPES, STAGES } from '@/data/mock'
 import { STAGE_LABELS } from '@/utils/stages'
 import { formatCost, formatTokens } from '@/utils/usage'
-import { EXAM_STATUS, fmtSize, fmtTime } from './labels'
+import { EXAM_STATUS, examStatusText, fmtSize, fmtTime } from './labels'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -63,7 +63,7 @@ const STAGE_STATUS: Record<string, string> = { pending: '等待', running: '进�
         <div>
           <h1>{{ exam.title || exam.fileName }}</h1>
           <p>
-            <span class="adm-badge" :class="EXAM_STATUS[exam.status]?.tone">{{ EXAM_STATUS[exam.status]?.text ?? exam.status }}</span>
+            <span class="adm-badge" :class="EXAM_STATUS[exam.status]?.tone">{{ examStatusText(exam) }}</span>
             {{ exam.subject || '未识别学科' }} · {{ exam.owner ? `${exam.owner.displayName}（${exam.owner.username}）` : '上传者已删除' }} · {{ fmtTime(exam.createdAt) }} 上传
           </p>
         </div>

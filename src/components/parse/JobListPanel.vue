@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { JobListItem } from '@/api/parse'
-import { STAGE_SHORT, STATUS_LABELS } from '@/utils/stages'
+import { STAGE_SHORT, STATUS_LABELS, failureText, statusLabel } from '@/utils/stages'
 import LoadingState from '@/components/LoadingState.vue'
 import { computed } from 'vue'
 import type { JobFilter } from '@/stores/parseJob'
@@ -33,7 +33,7 @@ function meta(j: JobListItem): string {
     else if (j.reviewCount) parts.push(`待核对 ${j.reviewCount}`)
     return parts.join(' · ')
   }
-  if (j.status === 'failed') return j.error || '解析失败'
+  if (j.status === 'failed') return failureText(j.error)
   return STATUS_LABELS[j.status]
 }
 </script>
@@ -61,7 +61,7 @@ function meta(j: JobListItem): string {
             <span class="file-icon" :class="{ word: fileType(j.fileName) === 'DOCX', image: ['JPG', 'JPEG', 'PNG'].includes(fileType(j.fileName)) }" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8Z"/><path d="M14 3v5h5M8 13h8m-8 4h5"/></svg></span>
             <span class="file-copy"><span class="name">{{ j.fileName }}</span><span class="file-kind">{{ fileType(j.fileName) }}<span v-if="j.status === 'done'"> · {{ j.questionCount }} 道题</span></span></span>
           </button>
-          <div class="state"><span class="status"><i />{{ STATUS_LABELS[j.status] }}</span>
+          <div class="state"><span class="status"><i />{{ statusLabel(j) }}</span>
             <span v-if="['done', 'failed', 'running'].includes(j.status)" class="detail" :title="meta(j)">{{ meta(j) }}</span>
             <span v-if="j.status === 'running'" class="bar" role="progressbar" :aria-valuenow="j.progress" :aria-valuemin="0" :aria-valuemax="100" :aria-label="j.fileName + '解析进度'"><span :style="{ width: j.progress + '%' }" /></span>
           </div>

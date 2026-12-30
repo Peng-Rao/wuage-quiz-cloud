@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from ... import ai_status
 from ...bank import remove_paper, sync_meta
 from ...config import get_settings
 from ...console import audit, require
@@ -215,6 +216,8 @@ def retry(job_id: str, actor: ConsoleAccount = Depends(can_manage)) -> ExamItem:
         job = _get(s, job_id)
         if job.status not in ("failed", "cancelled"):
             raise HTTPException(400, "只能重试失败或已取消的试卷")
+        if blocked := ai_status.blocked_retry(job.error, get_settings()):
+            raise HTTPException(409, blocked)
         job.status, job.error, job.progress, job.parser = "queued", None, 0, None
         job.stages = [{"stage": st, "status": "pending", "note": None} for st in PARSE_STAGES]
         audit(s, actor, "exam.retry", f"{job.id} {job.file_name}")

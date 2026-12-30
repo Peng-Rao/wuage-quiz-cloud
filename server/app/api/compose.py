@@ -1,13 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from .. import ai_status
 from .. import compose_sessions as sessions
 from ..auth import require_subject
-from ..compose import compose
+from ..compose import compose, with_model
 from ..config import get_settings
 from ..db import get_session, utcnow
 from ..schemas import (
-    ComposeModels, ComposeRequest, ComposeResult, ComposeSessionDetail, ComposeSessionItem, ComposeSessionRename,
+    AiStatus, ComposeModels, ComposeRequest, ComposeResult, ComposeSessionDetail, ComposeSessionItem, ComposeSessionRename,
 )
 from ..services import current_school
 from ..usage import attribute
@@ -20,6 +21,19 @@ def list_compose_models() -> ComposeModels:
     settings = get_settings()
     return ComposeModels(default_model=settings.llm_model if settings.llm_enabled else None,
                          models=settings.compose_model_ids)
+
+
+@router.get("/api/ai-status", response_model=AiStatus)
+def read_ai_status(tasks: BackgroundTasks, model: str | None = Query(None, max_length=64)) -> AiStatus:
+    """大模型是否可用（额度、Key），供试卷解析与 AI 组卷页面提示；model 为组卷可选模型，默认为解析所用模型。"""
+    try:
+        settings = with_model(get_settings(), model)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    reason, due = ai_status.status(settings)
+    if due:
+        tasks.add_task(ai_status.probe, settings)
+    return AiStatus(available=reason is None, message=ai_status.MESSAGES[reason] if reason else None)
 
 
 @router.post("/api/compose", response_model=ComposeResult)

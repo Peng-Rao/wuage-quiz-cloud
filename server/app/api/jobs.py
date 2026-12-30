@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import ai_status
 from ..bank import commit_questions, sync_meta
 from ..auth import current_user, require_subject, scope_session
 from ..db import ParseJob, SessionLocal, get_session
@@ -75,6 +76,8 @@ def retry_job(job_id: str, s: Session = Depends(get_session)) -> ParseJobOut:
     job = get_job(s, job_id)
     if job.status not in ("failed", "cancelled"):
         raise HTTPException(400, "只能重试失败或已取消的任务")
+    if blocked := ai_status.blocked_retry(job.error, get_settings()):
+        raise HTTPException(409, blocked)
     job.status, job.error, job.progress, job.parser = "queued", None, 0, None
     job.stages = [{"stage": st, "status": "pending", "note": None} for st in PARSE_STAGES]
     s.commit()

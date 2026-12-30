@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, defer
 
 from .bank import bank_out
-from .config import get_settings
+from .config import Settings, get_settings
 from .db import BankQuestion
 from .knowledge_tree import PATH_SEP
 from .pipeline.llm import LLMError, describe, prompt, structured
@@ -276,13 +276,17 @@ def _conversation(messages: list[ComposeMessage]) -> str:
     return "\n".join(f"{'老师' if m.role == 'user' else '你'}：{m.content}" for m in messages)
 
 
+def with_model(settings: Settings, model: str | None) -> Settings:
+    """改用老师所选的组卷模型；为空时沿用默认模型，不在可选范围内时抛出 ValueError。"""
+    if model is None or model == settings.llm_model:
+        return settings
+    if model not in settings.compose_model_ids:
+        raise ValueError("所选模型不可用于 AI 组卷，请重新选择")
+    return settings.model_copy(update={"llm_model": model, "llm_extra_body": settings.compose_models[model]})
+
+
 async def compose(s: Session, school_id: str, req: ComposeRequest) -> ComposeResult:
-    settings = get_settings()
-    if req.model is not None:
-        if req.model not in settings.compose_model_ids:
-            raise ValueError("所选模型不可用于 AI 组卷，请重新选择")
-        if req.model != settings.llm_model:
-            settings = settings.model_copy(update={"llm_model": req.model, "llm_extra_body": settings.compose_models[req.model]})
+    settings = with_model(get_settings(), req.model)
 
     # 候选只需要题干、题型、难度和知识点；大字段只为最终选中的题读取。
     questions = list(s.execute(select(

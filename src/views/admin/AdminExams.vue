@@ -5,7 +5,7 @@ import { adminApi, type ExamPage } from '@/api/admin'
 import LoadingState from '@/components/LoadingState.vue'
 import { STAGES } from '@/data/mock'
 import { formatCost } from '@/utils/usage'
-import { EXAM_STATUS, fmtTime } from './labels'
+import { EXAM_STATUS, examStatusText, fmtTime } from './labels'
 
 const router = useRouter()
 const SUBJECTS = [...new Set(Object.values(STAGES).flat())]
@@ -63,7 +63,7 @@ function go(delta: number) { offset.value = Math.max(0, offset.value + delta * P
               <td class="title-cell"><b>{{ e.title || e.fileName }}</b><span class="sub">{{ e.title ? e.fileName + ' · ' : '' }}{{ e.fileType.toUpperCase() }}</span></td>
               <td>{{ e.subject || '—' }}</td>
               <td>{{ e.owner?.displayName ?? '—' }}<span v-if="e.owner" class="sub">{{ e.owner.username }}</span></td>
-              <td><span class="adm-badge" :class="EXAM_STATUS[e.status]?.tone">{{ EXAM_STATUS[e.status]?.text ?? e.status }}{{ e.status === 'running' ? ` ${e.progress}%` : '' }}</span></td>
+              <td><span class="adm-badge" :class="EXAM_STATUS[e.status]?.tone">{{ examStatusText(e) }}{{ e.status === 'running' ? ` ${e.progress}%` : '' }}</span></td>
               <td class="num">{{ e.questionCount }} / {{ e.bankCount }}</td>
               <td class="num">{{ e.pageCount ?? '—' }}</td>
               <td class="num">{{ e.calls ? formatCost(e.cost, e.currency) : '—' }}</td>

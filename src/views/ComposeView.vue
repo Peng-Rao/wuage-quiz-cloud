@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AiNotice from '@/components/AiNotice.vue'
 import LazyImg from '@/components/LazyImg.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -242,6 +243,7 @@ function toBasket() {
         <div v-if="busy" class="msg assistant pending"><LoadingState compact label="AI 正在组卷…" /></div>
       </div>
 
+      <AiNotice :model="model">期间只能按关键词匹配选题。</AiNotice>
       <div class="settings">
         <label v-if="models?.defaultModel" class="model">模型
           <select v-model="model" :disabled="busy">

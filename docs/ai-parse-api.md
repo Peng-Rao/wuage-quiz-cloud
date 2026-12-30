@@ -35,7 +35,8 @@ POST /api/parse-jobs/{id}/commit    → 入校本题库
 | GET | `/api/parse-jobs?recent=1` | — | `RecentUpload[]`（最近 5 条） |
 | GET | `/api/parse-jobs?status=queued,running&batchId=&limit=20&offset=0` | — | `JobListPage`（任务列表，最新在前） |
 | POST | `/api/parse-jobs/{id}/cancel` | — | `ParseJob`（仅排队中的任务） |
-| POST | `/api/parse-jobs/{id}/retry` | — | `ParseJob`（失败或已取消的任务重新排队） |
+| POST | `/api/parse-jobs/{id}/retry` | — | `ParseJob`（失败或已取消的任务重新排队；`error` 以「未完成：」开头、因 AI 不可用而未完成的试卷，AI 恢复前返回 409） |
+| GET | `/api/ai-status?model=` | — | `{ available, message }`：大模型是否可用（额度、Key），`model` 为组卷可选模型，默认为解析所用模型 |
 | POST | `/api/parse-batches` | `{ items: [{ fileKeys, fileNames }], options }` | `ParseBatch` |
 | GET | `/api/parse-batches/{id}` | — | `ParseBatch`（含各状态计数与任务列表） |
 | GET | `/api/draft-questions/{qid}/similar?limit=5&scope=all` | — | `SimilarQuestion[]` |

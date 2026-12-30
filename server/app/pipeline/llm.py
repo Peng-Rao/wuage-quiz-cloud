@@ -28,6 +28,7 @@ from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
+from .. import ai_status
 from .. import usage as usage_log
 from ..config import Settings
 
@@ -55,6 +56,10 @@ class FatalLLMError(LLMError):
 
 class RejectedError(LLMError):
     """额度用完、模型不存在等被服务端拒绝的请求：不重试，可换备用模型。"""
+
+
+class QuotaError(RejectedError):
+    """额度用完。"""
 
 
 class TransientLLMError(LLMError):
@@ -142,7 +147,7 @@ def classify_error(e: BaseException) -> LLMError:
         if status == 401 or (status == 403 and ("apikey" in low.replace(" ", "").replace("-", "") or "api key" in low)):
             return FatalLLMError("大模型 API Key 无效")
         if status == 402 or (status in (403, 429) and any(w in low for w in _QUOTA_WORDS)):
-            return RejectedError(f"大模型额度已用完（HTTP {status}）：{text[:200]}")
+            return QuotaError(f"大模型额度已用完（HTTP {status}）：{text[:200]}")
         if status in (400, 404, 422):
             return RejectedError(f"大模型拒绝了请求（HTTP {status}）：{text[:200]}")
         return TransientLLMError(f"大模型调用失败（HTTP {status}）：{text[:200]}")
@@ -284,7 +289,12 @@ async def complete(messages: list[BaseMessage], settings: Settings, *, purpose: 
             message = await runnable.ainvoke(messages, config={"callbacks": [UsageCallback(purpose)]})
         except LLMError as e:
             log.warning("大模型调用失败（%s）：%s", purpose, e)
+            reason = "quota" if isinstance(e, QuotaError) else "key" if isinstance(e, FatalLLMError) else None
+            if reason and not vision:
+                ai_status.record(settings.llm_model, reason)
             raise
+    if not vision:
+        ai_status.record(settings.llm_model, None)
     return _text(message.content)
 
 

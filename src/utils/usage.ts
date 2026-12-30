@@ -10,6 +10,7 @@ export const PURPOSE_LABELS: Record<string, string> = {
   difficulty: '难度评估',
   similar: '相似题检索',
   embed: '题目向量化',
+  probe: '可用性检查',
 }
 
 export const SOURCE_LABELS: Record<string, string> = {

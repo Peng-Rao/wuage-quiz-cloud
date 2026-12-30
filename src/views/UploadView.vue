@@ -9,6 +9,7 @@ import {
 import { DIFF_COEFS, coefToDiff, type Difficulty } from '@/data/mock'
 import { fromDraft, useBasketStore } from '@/stores/basket'
 import { useParseJobStore } from '@/stores/parseJob'
+import AiNotice from '@/components/AiNotice.vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import DifficultyBar from '@/components/DifficultyBar.vue'
 import ParseProgressCard from '@/components/parse/ParseProgressCard.vue'
@@ -226,6 +227,8 @@ async function forceCommit() {
         :aria-current="i === stepIdx ? 'step' : undefined"
       ><span class="step-number">{{ i + 1 }}</span><span>{{ s }}</span></li>
     </ol>
+
+    <AiNotice>期间上传的试卷只能按规则拆题，准确率较低且不标注知识点，建议恢复后再上传。</AiNotice>
 
     <!-- 1 上传 -->
     <div v-if="store.openingJob" class="card">

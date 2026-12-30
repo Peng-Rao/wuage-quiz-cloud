@@ -76,6 +76,13 @@ class UsageSummary(Model):
     costs_by_currency: dict[str, float] = {}
 
 
+class AiStatus(Model):
+    """大模型是否可用；不可用时 message 为给老师看的说明。"""
+
+    available: bool
+    message: str | None = None
+
+
 class ModelPriceOut(Model):
     """模型单价：tiers 为阶梯单价（每百万 token；MinerU 为每页），input_offpeak / output_offpeak 为闲时价。"""
 
