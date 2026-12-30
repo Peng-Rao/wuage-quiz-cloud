@@ -86,6 +86,12 @@ def status(settings: Settings) -> tuple[str | None, bool]:
     return reason, due
 
 
+def is_down(settings: Settings) -> bool:
+    """最近一次调用是否因额度用完或 Key 无效而失败。只读记录，不触发检查。"""
+    state = _read(settings.llm_model) if settings.llm_enabled else None
+    return state is not None and state[0] is not None
+
+
 def blocked_retry(error: str | None, settings: Settings) -> str | None:
     """因 AI 不可用而未完成的试卷，在 AI 恢复前重试仍会得到未经 AI 解析的结果：返回提示文字，可以重试时为 None。"""
     if not (error or "").startswith(UNFINISHED):

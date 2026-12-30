@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import delete
 
+from .. import ai_status
 from ..config import get_settings
 from ..db import DraftQuestion, ParseBlock, ParseJob, SessionLocal
 from ..bank import auto_commit
@@ -186,9 +187,9 @@ async def run_job(job_id: str) -> None:
     # ---- classify：试卷分类 ----
     ctx.stage("classify", "running")
     head = "\n".join(b.text for b in doc.blocks if b.page == 1 and b.type in ("text", "title"))[:3000]
-    meta, w = await classify(head, settings, file_name=file_name)
-    warnings += w
     scope = options.get("subject")
+    meta, w = await classify(head, settings, file_name=file_name, scope=scope or "")
+    warnings += w
     if scope and meta.subject and meta.subject != scope:
         raise UserFacingError(f"识别学科为{meta.subject}，与上传学科{scope}不一致，请切换学科后上传")
     if scope and not meta.subject:
@@ -226,7 +227,9 @@ async def run_job(job_id: str) -> None:
         seg = await segment(units, settings, with_answer=options.get("answer", True))
     warnings += seg.warnings
     if not seg.questions:
-        raise UserFacingError("未识别到题目，请确认上传的是试卷，或检查题号格式")
+        # AI 不可用时规则拆不出题，不代表文件有问题：标为未完成，恢复后可重试
+        raise UserFacingError(ai_status.UNFINISHED_ERROR if ai_status.is_down(settings)
+                              else "未识别到题目，请确认上传的是试卷，或检查题号格式")
     coefs = difficulty.estimate(seg.questions)
     with SessionLocal() as s:
         for i, (q, coef) in enumerate(zip(seg.questions, coefs), 1):

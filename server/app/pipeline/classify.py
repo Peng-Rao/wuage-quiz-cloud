@@ -87,6 +87,24 @@ def rule_title(text: str) -> str:
     return ""
 
 
+def rule_subject(text: str, hint: str = "") -> tuple[str, bool]:
+    """(学科, 是否可靠)。文件名、卷首标题里写明的学科才可靠；正文里的「物理变化」「在数学方面有造诣」等不代表本卷学科，
+    只在没有别的依据时取出现最多的一个。文件名与标题写的学科不同，也算不可靠。"""
+    def found(s: str) -> list[str]:
+        s = s.replace("科学技术", "")  # 学校名，如「中国科学技术大学附属中学」
+        return [x for x in ALL_SUBJECTS if x in s]
+
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()][:8]
+    # 标题行，或单独写学科的行，如「化学试题」「数学（人教A版）」
+    named = [found(ln) for ln in lines if len(ln) <= 60 and _TITLE_RE.search(ln)
+             or len(ln) <= 20 and any(ln.startswith(x) for x in ALL_SUBJECTS)]
+    subjects = list(dict.fromkeys(x for xs in [*named, found(hint)] for x in xs))
+    if subjects:
+        return subjects[0], len(subjects) == 1
+    counts = {x: text.count(x) for x in found(text)}
+    return max(counts, key=counts.__getitem__, default=""), False
+
+
 def rule_school(text: str) -> str:
     """从试卷名称中取命题学校，如「2023-2024学年初三（上）厦门集美中学第二次月考英语」→「厦门集美中学」；联考、统考等没有学校的返回空。"""
     for part in re.finditer(r"[一-龥]+", text):
@@ -144,13 +162,15 @@ def clean_school(name: str, *, context: str = "") -> str:
     return _SCHOOL_ALIASES.get(name, name)
 
 
-def rule_classify(text: str, hint: str = "") -> PaperMeta:
-    """hint 为上传时的文件名（去掉扩展名）：参与判断学段、学科等，不作为标题。"""
+def rule_classify(text: str, hint: str = "", scope: str = "") -> PaperMeta:
+    """hint 为上传时的文件名（去掉扩展名）：参与判断学段、学科等，不作为标题。
+    scope 为上传时选择的学科：文件名和标题没有明确写学科时以它为准。"""
     title = rule_title(text)
+    # 标题常把科目写成「数 学」，先去掉汉字之间的空格（保留换行，用于识别标题行）
+    subject, reliable = rule_subject(*(re.sub(r"(?<=[\u4e00-\u9fff])[^\S\n]+(?=[\u4e00-\u9fff])", "", t) for t in (text, hint)))
     text = f"{text}\n{hint}" if hint else text
-    # 标题常把科目写成「数 学」，先去掉汉字之间的空白
     text = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", text)
-    meta = PaperMeta(title=title)
+    meta = PaperMeta(title=title, subject=subject if reliable or not scope else scope)
     for pat, stage, grade in _GRADE_ALIASES:
         if re.search(pat, text):
             meta.stage, meta.grade = stage, grade
@@ -162,7 +182,6 @@ def rule_classify(text: str, hint: str = "") -> PaperMeta:
             meta.stage = "初中"
         elif "小学" in text:
             meta.stage = "小学"
-    meta.subject = next((s for s in ALL_SUBJECTS if s in text), "")
     meta.paper_type = next((t for pat, t in _PAPER_TYPE_RULES if re.search(pat, text)), "")
     if m := _YEAR_RE.search(text):
         t = _TERM_RE.search(text, m.end())
@@ -216,9 +235,10 @@ def _valid(meta: PaperMeta) -> PaperMeta:
     return meta
 
 
-async def classify(head_text: str, settings: Settings, *, file_name: str = "") -> tuple[PaperMeta, list[str]]:
+async def classify(head_text: str, settings: Settings, *, file_name: str = "",
+                   scope: str = "") -> tuple[PaperMeta, list[str]]:
     hint = Path(file_name).stem if file_name else ""
-    meta = _valid(rule_classify(head_text, hint))
+    meta = _valid(rule_classify(head_text, hint, scope))
     warnings: list[str] = []
     if not settings.llm_enabled:
         return meta, warnings
