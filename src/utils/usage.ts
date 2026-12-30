@@ -5,6 +5,7 @@ export const PURPOSE_LABELS: Record<string, string> = {
   classify: '试卷分类',
   segment: '拆题',
   answer: 'AI 解答',
+  answer_sheet: '参考答案识别',
   compose: 'AI 组卷',
   knowledge: '知识点标注',
   difficulty: '难度评估',

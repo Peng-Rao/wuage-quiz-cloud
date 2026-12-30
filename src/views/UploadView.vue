@@ -20,6 +20,7 @@ import SourceImageDialog from '@/components/parse/SourceImageDialog.vue'
 import PdfPreviewDialog from '@/components/parse/PdfPreviewDialog.vue'
 import UsageCard from '@/components/parse/UsageCard.vue'
 import JobListPanel from '@/components/parse/JobListPanel.vue'
+import AnswerSheetPanel from '@/components/parse/AnswerSheetPanel.vue'
 import DuplicateUploadDialog from '@/components/parse/DuplicateUploadDialog.vue'
 import SimilarDialog from '@/components/parse/SimilarDialog.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
@@ -284,6 +285,9 @@ async function forceCommit() {
       :file-label="picked.label" :file-size="picked.size" :error="error"
       @retry="job && (job.status === 'done' ? store.openJob(job.id) : store.retryJob(job.id))" @back="leaveJob" @background="leaveJob"
     />
+
+    <!-- 3 只有参考答案的文件：没有题目可核对，显示识别到的答案与填入的试卷 -->
+    <AnswerSheetPanel v-else-if="job?.answerSheet" :sheet="job.answerSheet" @back="leaveJob" />
 
     <!-- 3 核对 -->
     <div v-else class="row">

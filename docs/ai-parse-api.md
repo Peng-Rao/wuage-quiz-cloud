@@ -163,6 +163,8 @@ POST /api/parse-jobs/{id}/commit    → 入校本题库
 
 - 一次上传多份试卷：每一项（1 个 PDF / Word，或同一份试卷的多张图片）各自创建解析任务，`ParseJob.batchId` 为所属批次。
   任一项校验失败则整批不创建。
+- 只有参考答案、没有题目的文件（如「…-答案.docx」）由大模型识别，不生成题目：`ParseJob.answerSheet` 为 `{ answers: [{ no, answer, analysis, image }], papers: [{ jobId, fileName, filled, mismatched }] }`，任务列表中为 `sheetCount`。
+  按名称找到对应的原卷后，核对印刷题号与题型、再由大模型复核，只填写草稿题中空着的答案（`answerSource=paper`），不自动入库；原卷与答案的上传顺序不限。
 - 任务在服务端排队，同时解析的份数由 `WORKER_CONCURRENCY` 控制（默认 2）；关闭页面不影响解析，服务重启后未完成的任务自动恢复。
 - 排队中的任务可取消（`status=cancelled`）；失败或已取消的任务可重试（草稿题清空重建）。
 - 前端：多份 PDF / Word 自动走批量；「解析任务」列表在有进行中任务时每 2 秒刷新；页面地址 `?job=` 指向当前试卷。

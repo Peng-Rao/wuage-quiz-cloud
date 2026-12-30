@@ -13,13 +13,14 @@ from ..bank import auto_commit
 from ..similar import dedupe_job
 from ..storage import ObjectStore, get_store
 from ..usage import current_job
-from . import difficulty
+from . import answer_sheet, difficulty
 from .classify import classify
 from .docx_pdf import docx_to_pdf, locate_blocks
 from ..original_pdf import cache_key as original_cache_key
 from .files import normalize, pdf_page_count, render_pages
 from .knowledge import tag_job
 from .ir import Block
+from .llm import LLMError
 from .parsers.router import AllParsersFailed, build_parser, parse_with_fallback
 from .segment import segment, units_from_blocks
 
@@ -117,7 +118,7 @@ async def run_job(job_id: str) -> None:
         kind = job.kind
         file_type = job.file_type
         file_name = job.file_name
-    ctx.update(status="running", error=None, progress=0)
+    ctx.update(status="running", error=None, progress=0, answer_sheet=None)
     warnings: list[str] = []
 
     # ---- ocr：文档解析 ----
@@ -199,6 +200,20 @@ async def run_job(job_id: str) -> None:
     # ---- segment：拆题 ----
     ctx.stage("segment", "running")
     units = units_from_blocks(doc.blocks, block_ids)
+    if kind != "eval" and await answer_sheet.is_sheet(file_name, units, settings):
+        # 只有参考答案：不拆题，提取答案后填入对应的原卷
+        try:
+            answers = await answer_sheet.read_sheet(units, settings)
+        except LLMError as e:
+            log.warning("任务 %s 提取参考答案失败：%s", job_id, e)
+            raise UserFacingError("识别为参考答案，但未能提取出各题答案，请重试") from e
+        ctx.update(answer_sheet={"answers": answers, "papers": []})
+        ctx.stage("segment", "done", f"参考答案 · {len(answers)} 题")
+        for st in ("knowledge", "difficulty", "dedupe"):
+            ctx.stage(st, "skipped")
+        await answer_sheet.link(job_id, settings)
+        ctx.update(status="done", progress=100, warnings=warnings)
+        return
     seg = await segment(units, settings, with_answer=options.get("answer", True))
     if not seg.questions and parser == "docx":
         # 本地解析的内容识别不出题目（如排版特殊、题号是图片）：改用解析链中的其他引擎（MinerU）重新识别
@@ -277,7 +292,11 @@ async def run_job(job_id: str) -> None:
         except Exception:  # noqa: BLE001 — 自动入库失败不影响解析结果，题目仍可人工入库
             log.exception("任务 %s 自动入库失败", job_id)
             warnings.append("自动入库失败，请人工入库")
+    # 以前上传过本卷的参考答案时填入。完成后再查一次：答案可能正好在此期间识别完（那时本卷还未完成，对方找不到）
+    tried = await answer_sheet.link(job_id, settings) if kind != "eval" else set()
     ctx.update(status="done", progress=100, warnings=warnings)
+    if kind != "eval":
+        await answer_sheet.link(job_id, settings, exclude=tried)
 
 
 async def run_job_safely(job_id: str) -> None:

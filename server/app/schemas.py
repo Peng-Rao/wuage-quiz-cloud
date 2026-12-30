@@ -254,6 +254,29 @@ class GenerateBankAnswersRequest(Model):
     question_ids: list[str] | None = None
 
 
+class SheetAnswer(Model):
+    no: int
+    answer: str | None
+    analysis: str | None = None
+    # 答案中有图片（系统只保存文字，需人工补充）
+    image: bool = False
+
+
+class SheetPaper(Model):
+    """参考答案已填入的试卷。"""
+
+    job_id: str
+    file_name: str
+    # 填入答案的题号（原卷印刷题号），以及答案与题目对不上而未填的题号
+    filled: list[int]
+    mismatched: list[int] = []
+
+
+class AnswerSheet(Model):
+    answers: list[SheetAnswer]
+    papers: list[SheetPaper] = []
+
+
 class ParseJobOut(Model):
     id: str
     batch_id: str | None = None
@@ -274,6 +297,8 @@ class ParseJobOut(Model):
     error: str | None = None
     usage: UsageSummary | None = None
     answer_task: AnswerTask | None = None
+    # 不为空时该文件只有参考答案，没有题目
+    answer_sheet: AnswerSheet | None = None
     # 已设为评测样本时为样本 id
     eval_sample_id: str | None = None
     created_at: UtcDatetime
@@ -293,6 +318,8 @@ class JobListItem(Model):
     question_count: int
     review_count: int
     saved_count: int
+    # 只有参考答案的文件：识别到答案的题数；试卷为 null
+    sheet_count: int | None = None
     error: str | None
     created_at: UtcDatetime
 

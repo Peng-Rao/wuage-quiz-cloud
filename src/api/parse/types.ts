@@ -128,6 +128,14 @@ export interface GenerateAnswersOptions {
   overwrite?: boolean
 }
 
+/** 只有参考答案、没有题目的文件 */
+export interface AnswerSheet {
+  /** image：答案中有图片，系统只保存文字，需人工补充 */
+  answers: { no: number; answer: string | null; analysis: string | null; image: boolean }[]
+  /** 已填入答案的试卷；题号为原卷印刷题号，mismatched 为答案与题目对不上而未填的题 */
+  papers: { jobId: string; fileName: string; filled: number[]; mismatched: number[] }[]
+}
+
 export interface ParseJob {
   id: string
   /** 批量上传时所属批次 */
@@ -156,6 +164,8 @@ export interface ParseJob {
   usage: UsageSummary | null
   /** 最近一次 AI 生成答案任务；未发起过时为 null */
   answerTask: AnswerTask | null
+  /** 不为空时该文件只有参考答案，没有题目 */
+  answerSheet?: AnswerSheet | null
   /** 已设为评测样本时为样本 id */
   evalSampleId?: string | null
   createdAt: string
@@ -178,6 +188,8 @@ export interface JobListItem {
   questionCount: number
   reviewCount: number
   savedCount: number
+  /** 只有参考答案的文件：识别到答案的题数 */
+  sheetCount?: number | null
   error: string | null
   createdAt: string
 }

@@ -28,6 +28,7 @@ const DATE = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric'
 function meta(j: JobListItem): string {
   if (j.status === 'running') return `${j.currentStage ? STAGE_SHORT[j.currentStage] + '中' : '解析中'} · ${j.progress}%`
   if (j.status === 'done') {
+    if (j.sheetCount != null) return `参考答案 · ${j.sheetCount} 题`
     const parts = [`${j.questionCount} 题`]
     if (j.savedCount) parts.push(j.savedCount >= j.questionCount ? '已入库' : `已入库 ${j.savedCount}`)
     else if (j.reviewCount) parts.push(`待核对 ${j.reviewCount}`)
@@ -59,7 +60,7 @@ function meta(j: JobListItem): string {
         <li v-for="(j, i) in jobs" :key="j.id" class="item anim-rise" :class="j.status" :style="{ '--i': i }">
           <button class="main" :title="j.fileName" @click="$emit('open', j.id)">
             <span class="file-icon" :class="{ word: fileType(j.fileName) === 'DOCX', image: ['JPG', 'JPEG', 'PNG'].includes(fileType(j.fileName)) }" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8Z"/><path d="M14 3v5h5M8 13h8m-8 4h5"/></svg></span>
-            <span class="file-copy"><span class="name">{{ j.fileName }}</span><span class="file-kind">{{ fileType(j.fileName) }}<span v-if="j.status === 'done'"> · {{ j.questionCount }} 道题</span></span></span>
+            <span class="file-copy"><span class="name">{{ j.fileName }}</span><span class="file-kind">{{ fileType(j.fileName) }}<span v-if="j.status === 'done'"> · {{ j.sheetCount != null ? '参考答案' : `${j.questionCount} 道题` }}</span></span></span>
           </button>
           <div class="state"><span class="status"><i />{{ statusLabel(j) }}</span>
             <span v-if="['done', 'failed', 'running'].includes(j.status)" class="detail" :title="meta(j)">{{ meta(j) }}</span>

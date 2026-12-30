@@ -69,6 +69,7 @@ def job_out(s: Session, job: ParseJob) -> ParseJobOut:
         status=job.status, progress=job.progress, stages=job.stages, meta=job.meta,
         question_count=total, review_count=review, saved_count=saved, error=job.error,
         usage=summarize(rows) if rows else None, answer_task=job.answer_task,
+        answer_sheet=job.answer_sheet,
         eval_sample_id=s.scalar(select(EvalSample.id).where(EvalSample.job_id == job.id)), created_at=job.created_at,
     )
 
@@ -79,6 +80,7 @@ def list_item(s: Session, job: ParseJob) -> JobListItem:
     return JobListItem(
         id=job.id, batch_id=job.batch_id, file_name=job.file_name, file_type=job.file_type, status=job.status,
         progress=job.progress, current_stage=current, question_count=total, review_count=review, saved_count=saved,
+        sheet_count=len(job.answer_sheet["answers"]) if job.answer_sheet else None,
         error=job.error, created_at=job.created_at,
     )
 

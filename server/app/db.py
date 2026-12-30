@@ -153,6 +153,9 @@ class ParseJob(Base):
     warnings: Mapped[list[Any]] = mapped_column(JSON, default=list)
     # 最近一次「AI 生成答案」任务：{status, total, done, failed, questionIds, overwrite, error}
     answer_task: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # 只有参考答案、没有题目的文件（见 pipeline/answer_sheet.py）：
+    # {answers: [{no, answer, analysis, image}], papers: [{jobId, fileName, filled, mismatched}]}；试卷为空
+    answer_sheet: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

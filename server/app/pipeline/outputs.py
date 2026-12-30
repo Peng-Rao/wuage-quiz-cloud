@@ -107,3 +107,40 @@ class AnswerOutput(Lenient):
             return v.strip().lower() in ("true", "yes", "1", "是")
         return bool(v)
 
+
+class SheetKind(Lenient):
+    """文件是否只有参考答案。"""
+
+    answersOnly: bool = False  # noqa: N815  与提示词中的字段名一致
+
+
+class SheetItem(Lenient):
+    no: int | None = None
+    answer: str = ""
+    units: list[str] = []
+
+    _no = field_validator("no", mode="before")(QuestionItem._no.__func__)
+    _answer = field_validator("answer", mode="before")(AnswerOutput._answer.__func__)
+    _units = field_validator("units", mode="before")(QuestionItem._lists.__func__)
+
+
+class SheetOutput(Lenient):
+    answers: list[SheetItem]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_list(cls, v: Any) -> Any:
+        v = _wrap("answers", v)
+        if isinstance(v, dict) and isinstance(v.get("answers"), list):
+            v = {**v, "answers": [x for x in v["answers"] if isinstance(x, dict)]}
+        return v
+
+
+class SheetMatch(Lenient):
+    same: bool = False
+    mismatched: list[int] = []
+
+    @field_validator("mismatched", mode="before")
+    @classmethod
+    def _nos(cls, v: Any) -> list[int]:
+        return [int(x) for x in _str_list(v) if x.strip().isdigit()]
