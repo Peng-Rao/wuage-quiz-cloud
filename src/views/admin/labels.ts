@@ -1,4 +1,4 @@
-import { isUnfinished } from '@/utils/stages'
+import { specialStatus } from '@/utils/stages'
 
 /** 管理后台的状态文案与格式化 */
 export const EXAM_STATUS: Record<string, { text: string; tone: string }> = {
@@ -10,9 +10,9 @@ export const EXAM_STATUS: Record<string, { text: string; tone: string }> = {
   uploading: { text: '上传中', tone: '' },
 }
 
-/** 状态文案；因 AI 不可用而未完成解析的试卷显示「未完成」 */
+/** 状态文案；未完成、重复上传的试卷另有名称 */
 export const examStatusText = (e: { status: string; error: string | null }): string =>
-  isUnfinished(e) ? '未完成' : EXAM_STATUS[e.status]?.text ?? e.status
+  specialStatus(e) ?? EXAM_STATUS[e.status]?.text ?? e.status
 
 export const SOURCE_TEXT: Record<string, string> = { console: '后台设置', env: '环境变量', default: '默认值' }
 

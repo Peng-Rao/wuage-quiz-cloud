@@ -10,13 +10,15 @@ from ..bank import commit_questions, sync_meta
 from ..auth import current_user, require_subject, scope_session
 from ..db import ParseJob, SessionLocal, get_session
 from ..schemas import (
-    PARSE_STAGES, AnswerTask, CommitRequest, CommitResult, CreateJobRequest, DraftQuestionOut, GenerateAnswersRequest,
-    JobListPage, JobUsage, PaperMeta, ParseJobOut, RecentUpload,
+    AnswerTask, CommitRequest, CommitResult, CreateJobRequest, DraftQuestionOut, DuplicateCheckRequest,
+    DuplicateUpload, GenerateAnswersRequest, JobListPage, JobUsage, PaperMeta, ParseJobOut, RecentUpload,
 )
 from ..config import get_settings
 from ..pipeline.answer import pick_questions
 from ..usage import calls_out, job_rows, summarize
-from ..services import current_school, get_job, job_out, list_item, list_questions, new_job, question_out, recent_out
+from ..services import (
+    current_school, find_duplicates, get_job, job_out, list_item, list_questions, new_job, question_out, recent_out, reset_job,
+)
 from ..worker import worker
 
 router = APIRouter(prefix="/api/parse-jobs")
@@ -28,6 +30,12 @@ def create_job(req: CreateJobRequest, s: Session = Depends(get_session)) -> Pars
     s.commit()
     worker.enqueue(job.id)
     return job_out(s, job)
+
+
+@router.post("/check-duplicates", response_model=list[DuplicateUpload])
+def check_duplicates(req: DuplicateCheckRequest, s: Session = Depends(get_session)) -> list[DuplicateUpload]:
+    """创建任务前检查：返回内容与已有试卷（或同一批中另一份）完全相同的项，由用户决定跳过还是仍然解析。"""
+    return find_duplicates(s, req.items)
 
 
 @router.get("", response_model=list[RecentUpload] | JobListPage)
@@ -78,8 +86,7 @@ def retry_job(job_id: str, s: Session = Depends(get_session)) -> ParseJobOut:
         raise HTTPException(400, "只能重试失败或已取消的任务")
     if blocked := ai_status.blocked_retry(job.error, get_settings()):
         raise HTTPException(409, blocked)
-    job.status, job.error, job.progress, job.parser = "queued", None, 0, None
-    job.stages = [{"stage": st, "status": "pending", "note": None} for st in PARSE_STAGES]
+    reset_job(job)
     s.commit()
     worker.enqueue(job.id)
     return job_out(s, job)

@@ -14,8 +14,8 @@ from ...bank import remove_paper, sync_meta
 from ...config import get_settings
 from ...console import audit, require
 from ...db import AiUsage, BankQuestion, ConsoleAccount, DraftQuestion, EvalSample, ParseJob, SessionLocal, User
-from ...schemas import PARSE_STAGES, Model, PaperMeta, StageState, UsageSummary, UtcDatetime
-from ...services import current_school
+from ...schemas import Model, PaperMeta, StageState, UsageSummary, UtcDatetime
+from ...services import current_school, reset_job
 from ...storage import LocalStore, get_store
 from ...usage import summarize
 from ...worker import worker
@@ -218,8 +218,7 @@ def retry(job_id: str, actor: ConsoleAccount = Depends(can_manage)) -> ExamItem:
             raise HTTPException(400, "只能重试失败或已取消的试卷")
         if blocked := ai_status.blocked_retry(job.error, get_settings()):
             raise HTTPException(409, blocked)
-        job.status, job.error, job.progress, job.parser = "queued", None, 0, None
-        job.stages = [{"stage": st, "status": "pending", "note": None} for st in PARSE_STAGES]
+        reset_job(job)
         audit(s, actor, "exam.retry", f"{job.id} {job.file_name}")
         s.commit()
         worker.enqueue(job.id)

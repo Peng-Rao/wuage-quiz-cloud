@@ -48,5 +48,7 @@ function onBackdrop(e: MouseEvent) {
 .close { width: 30px; height: 30px; display: grid; place-items: center; border: none; border-radius: var(--r-sm); background: transparent; font-size: 22px; line-height: 1; color: var(--c-text-3); padding: 0; transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease; }
 .close:hover { color: var(--c-ink); background: var(--c-paper-2); }
 .body { padding: 18px 20px; overflow: auto; }
-.foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--c-divider); background: var(--c-surface-2); }
+.foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--c-divider); background: var(--c-surface-2); }
+/* 窄屏放不下时整个按钮换行，不压缩按钮文字 */
+.foot :slotted(.btn) { flex-shrink: 0; white-space: nowrap; }
 </style>

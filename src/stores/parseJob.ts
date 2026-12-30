@@ -3,9 +3,11 @@ import { computed, reactive, ref } from 'vue'
 import {
   REVIEW_CONFIDENCE,
   parseApi,
+  type AskDuplicates,
   type CommitResult,
   type DraftQuestion,
   type DraftQuestionPatch,
+  type DuplicateUpload,
   type GenerateAnswersOptions,
   type JobListItem,
   type JobStatus,
@@ -177,14 +179,31 @@ export const useParseJobStore = defineStore('parseJob', () => {
   /** 多份 PDF / Word：批量后台解析；其余（单份、或同一份试卷的多张图片）：单份解析 */
   const isBatch = (files: File[]) => files.length > 1 && files.every((f) => !/\.(png|jpe?g)$/i.test(f.name))
 
+  // 上传的试卷与已有试卷重复：弹窗询问，用户选择后继续
+  const duplicates = ref<{ items: DuplicateUpload[]; total: number } | null>(null)
+  let answerAsk: ((choice: 'skip' | 'all' | null) => void) | undefined
+
+  const askDuplicates: AskDuplicates = (items, total) => new Promise((resolve) => {
+    answerAsk = resolve
+    duplicates.value = { items, total }
+  })
+
+  function answerDuplicates(choice: 'skip' | 'all' | null) {
+    duplicates.value = null
+    answerAsk?.(choice)
+    answerAsk = undefined
+  }
+
   async function startBatch(files: File[]) {
     error.value = ''
     notice.value = ''
     batchUploading.value = true
     batchPct.value = 0
     try {
-      const batch = await parseApi.createBatch(files.map((f) => [f]), { ...options }, (p) => (batchPct.value = p))
-      notice.value = `已加入后台队列：${batch.total} 份试卷，可以继续上传或点击列表查看`
+      const batch = await parseApi.createBatch(files.map((f) => [f]), { ...options }, (p) => (batchPct.value = p), askDuplicates)
+      if (!batch) return
+      const skipped = files.length - batch.total
+      notice.value = `已加入后台队列：${batch.total} 份试卷${skipped ? `，跳过重复 ${skipped} 份` : ''}，可以继续上传或点击列表查看`
     } catch (e) {
       error.value = (e as Error).message
     } finally {
@@ -265,15 +284,21 @@ export const useParseJobStore = defineStore('parseJob', () => {
     if (isBatch(files)) return startBatch(files)
     reset()
     phase.value = 'uploading'
+    let created: ParseJob | null
     try {
-      job.value = await parseApi.createJob(files, { ...options }, (p) => (uploadPct.value = p))
+      created = await parseApi.createJob(files, { ...options }, (p) => (uploadPct.value = p), askDuplicates)
     } catch (e) {
       phase.value = 'idle'
       error.value = (e as Error).message
       return
     }
+    if (!created) { // 与已有试卷重复，用户取消了本次上传
+      phase.value = 'idle'
+      return
+    }
+    job.value = created
     phase.value = 'parsing'
-    if (watchingJobs) unsubscribe = parseApi.subscribe(job.value.id, onJobEvent)
+    if (watchingJobs) unsubscribe = parseApi.subscribe(created.id, onJobEvent)
   }
 
   async function onJobEvent(next: ParseJob) {
@@ -506,7 +531,7 @@ export const useParseJobStore = defineStore('parseJob', () => {
     phase, options, uploadPct, overallPct, job, questions, selected, recent, error, busy, savedCount, commitResult,
     usage, loadUsage,
     jobList, jobsTotal, jobsActive, jobsLoading, jobsPage, jobsPageSize, jobsFilter, jobsError,
-    openingJob, batchUploading, batchPct, notice,
+    openingJob, batchUploading, batchPct, notice, duplicates, answerDuplicates,
     refreshJobs, setJobsPage, setJobsFilter, watchJobs, openJob, backToList, retryJob, cancelJob, getSimilar, markEvalSample,
     missingAnswerCount, answerTask, answering, isAnswering, generateAnswers,
     missingKnowledgeCount, knowledgeRunning, tagKnowledge,

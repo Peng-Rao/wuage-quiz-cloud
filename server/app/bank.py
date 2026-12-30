@@ -11,6 +11,7 @@ import re
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import func, select
@@ -442,18 +443,19 @@ def sync_meta(s: Session, job: ParseJob) -> None:
 
 # ---------------- 重复入库检查 ----------------
 
+@lru_cache(maxsize=1024)
+def _file_digest(key: str) -> bytes:
+    """上传后的文件不再改变：缓存摘要，上传时的重复检查与随后创建任务不必各读一遍文件。"""
+    store = get_store()
+    if isinstance(store, LocalStore):
+        with store.path(key).open("rb") as f:
+            return hashlib.file_digest(f, "sha256").digest()
+    return hashlib.sha256(store.get(key)).digest()
+
+
 def compute_file_hash(keys: list[str]) -> str:
     """各文件 SHA-256 按顺序拼接后再取 SHA-256：同一组文件（同一份试卷）得到相同指纹。"""
-    store = get_store()
-    outer = hashlib.sha256()
-    for key in keys:
-        if isinstance(store, LocalStore):
-            with store.path(key).open("rb") as f:
-                digest = hashlib.file_digest(f, "sha256").digest()
-        else:
-            digest = hashlib.sha256(store.get(key)).digest()
-        outer.update(digest)
-    return outer.hexdigest()
+    return hashlib.sha256(b"".join(_file_digest(key) for key in keys)).hexdigest()
 
 
 def ensure_file_hash(job: ParseJob) -> str | None:

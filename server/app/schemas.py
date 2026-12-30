@@ -309,6 +309,27 @@ class BatchItem(Model):
     file_names: list[str] = Field(min_length=1, max_length=50)
 
 
+class DuplicateCheckRequest(Model):
+    items: list[BatchItem] = Field(min_length=1, max_length=100)
+
+
+class DuplicateUpload(Model):
+    """与已有试卷或同一批中另一份内容完全相同的上传。"""
+
+    # 在请求 items 中的序号
+    index: int
+    file_name: str
+    # existing 以前上传过 / same_upload 本次重复选择
+    reason: Literal["existing", "same_upload"]
+    # 内容相同的那一份；same_upload 时只有 existing_name
+    existing_name: str
+    job_id: str | None = None
+    status: JobStatus | None = None
+    # 以前上传的那份因 AI 不可用而未完成，可直接重试
+    unfinished: bool = False
+    created_at: UtcDatetime | None = None
+
+
 class CreateBatchRequest(Model):
     items: list[BatchItem] = Field(min_length=1, max_length=100)
     options: "ParseOptions" = ParseOptions()

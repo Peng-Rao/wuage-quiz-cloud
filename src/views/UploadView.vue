@@ -20,6 +20,7 @@ import SourceImageDialog from '@/components/parse/SourceImageDialog.vue'
 import PdfPreviewDialog from '@/components/parse/PdfPreviewDialog.vue'
 import UsageCard from '@/components/parse/UsageCard.vue'
 import JobListPanel from '@/components/parse/JobListPanel.vue'
+import DuplicateUploadDialog from '@/components/parse/DuplicateUploadDialog.vue'
 import SimilarDialog from '@/components/parse/SimilarDialog.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import LoadingState from '@/components/LoadingState.vue'
@@ -51,7 +52,10 @@ onMounted(() => {
   if (routeJob()) store.openJob(routeJob()) // 返回页面时恢复订阅并同步后台最新状态。
   else syncFromRoute()
 })
-onBeforeUnmount(() => store.watchJobs(false))
+onBeforeUnmount(() => {
+  store.answerDuplicates(null) // 离开页面时放弃等待中的询问，避免一直停在上传状态
+  store.watchJobs(false)
+})
 watch(() => route.query.job, syncFromRoute)
 // 单份上传创建出任务后补写地址栏；任务被清空时不反向改地址栏，避免与打开其他任务互相干扰
 watch(() => job.value?.id, (id) => {
@@ -374,6 +378,7 @@ async function forceCommit() {
     <SourceImageDialog v-model="sourceOpen" :title="sourceTitle" :images="sourceImages" />
     <PdfPreviewDialog v-model="pdfOpen" :job-id="job?.id ?? ''" :file-name="job?.fileName ?? ''" :file-type="job?.fileType" />
     <SimilarDialog v-model="similarOpen" :title="similarTitle" :items="similarItems" :error="similarError" />
+    <DuplicateUploadDialog :found="store.duplicates" @answer="store.answerDuplicates" />
     <ModalDialog v-model="dupOpen" title="这份试卷已在试卷库中" :width="460">
       <div v-if="dupPaper" class="dup-body">
         <p>{{ DUP_REASON[dupPaper.reason] }}：</p>

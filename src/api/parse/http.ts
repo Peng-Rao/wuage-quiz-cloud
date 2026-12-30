@@ -1,6 +1,6 @@
 import type {
   DifficultyCalibration, EvalRun, EvalSample, KnowledgeNodeHit, KnowledgeTree, KnowledgeTreeDetail,
-  AnswerTask, CommitResult, DraftQuestion, JobListPage, JobUsage, ParseApi, ParseBatch, ParseJob, PaperMeta, RecentUpload,
+  AnswerTask, AskDuplicates, CommitResult, DraftQuestion, DuplicateUpload, JobListPage, JobUsage, ParseApi, ParseBatch, ParseJob, PaperMeta, RecentUpload,
   SimilarQuestion, SourceImage, UsageOverview,
 } from './types'
 import { BASE, request } from '../request'
@@ -44,17 +44,35 @@ async function uploadAll(files: File[], onProgress?: (pct: number) => void): Pro
   return keys
 }
 
+interface UploadedPaper { fileKeys: string[]; fileNames: string[] }
+
+/** 上传后、创建任务前检查重复，返回用户决定继续解析的试卷 */
+async function confirmDuplicates(items: UploadedPaper[], ask?: AskDuplicates): Promise<UploadedPaper[]> {
+  if (!ask) return items
+  const found = await request<DuplicateUpload[]>('POST', '/api/parse-jobs/check-duplicates', { items })
+  if (!found.length) return items
+  const choice = await ask(found, items.length)
+  if (choice === 'all') return items
+  const skip = new Set(found.map(d => d.index))
+  return choice === 'skip' ? items.filter((_, i) => !skip.has(i)) : []
+}
+
 export const httpParseApi: ParseApi = {
-  async createJob(files, options, onUploadProgress) {
+  async createJob(files, options, onUploadProgress, onDuplicates) {
     const fileKeys = await uploadAll(files, onUploadProgress)
-    return request<ParseJob>('POST', '/api/parse-jobs', { fileKeys, fileNames: files.map(f => f.name), options: { ...options, subject: useAppStore().subject } })
+    // 与试卷解析页开始上传时的学科一致；询问期间不受切换学科影响
+    const subject = useAppStore().subject
+    const [paper] = await confirmDuplicates([{ fileKeys, fileNames: files.map(f => f.name) }], onDuplicates)
+    return paper ? request<ParseJob>('POST', '/api/parse-jobs', { ...paper, options: { ...options, subject } }) : null
   },
 
-  async createBatch(papers, options, onUploadProgress) {
+  async createBatch(papers, options, onUploadProgress, onDuplicates) {
     const keys = await uploadAll(papers.flat(), onUploadProgress)
     let i = 0
-    const items = papers.map(files => ({ fileKeys: files.map(() => keys[i++]), fileNames: files.map(f => f.name) }))
-    return request<ParseBatch>('POST', '/api/parse-batches', { items, options: { ...options, subject: useAppStore().subject } })
+    const subject = useAppStore().subject
+    const items = await confirmDuplicates(
+      papers.map(files => ({ fileKeys: files.map(() => keys[i++]), fileNames: files.map(f => f.name) })), onDuplicates)
+    return items.length ? request<ParseBatch>('POST', '/api/parse-batches', { items, options: { ...options, subject } }) : null
   },
 
   getBatch: id => request<ParseBatch>('GET', `/api/parse-batches/${id}`),

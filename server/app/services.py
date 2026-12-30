@@ -2,18 +2,21 @@
 
 import re
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, object_session
 
 from .db import DraftQuestion, EvalSample, ParseJob, UploadOwner
+from .ai_status import UNFINISHED
 from .auth import require_subject
 from .config import get_settings
 from .pipeline.files import validate_kinds
 from .schemas import (
-    PARSE_STAGES, REVIEW_CONFIDENCE, DraftQuestionOut, JobListItem, ParseJobOut, ParseOptions, QuestionSource,
-    RecentUpload,
+    PARSE_STAGES, REVIEW_CONFIDENCE, BatchItem, DraftQuestionOut, DuplicateUpload, JobListItem, ParseJobOut, ParseOptions,
+    QuestionSource, RecentUpload,
 )
 from .storage import get_store
 
@@ -80,6 +83,64 @@ def list_item(s: Session, job: ParseJob) -> JobListItem:
     )
 
 
+# 与另一份内容相同而不再解析的试卷：status 为 failed，error 以此开头（前端据此显示「重复」）
+DUPLICATE = "重复上传："
+
+
+def mark_duplicate(job: ParseJob, original: ParseJob) -> None:
+    day = original.created_at.astimezone(ZoneInfo("Asia/Shanghai"))
+    job.status = "failed"
+    job.error = f"{DUPLICATE}与 {day.month} 月 {day.day} 日上传的「{original.file_name}」内容相同，请使用那一份"
+
+
+def reset_job(job: ParseJob) -> None:
+    """恢复为排队状态，准备重新解析（草稿题在解析时清空重建）；由调用方提交后入队。"""
+    job.status, job.error, job.progress, job.parser = "queued", None, 0, None
+    job.stages = [{"stage": st, "status": "pending", "note": None} for st in PARSE_STAGES]
+
+
+def check_upload(s: Session, key: str) -> None:
+    """文件已上传完成，且属于当前用户（管理员不限）。"""
+    actor = s.info.get("user")
+    if actor and actor.role != "admin":
+        owner = s.get(UploadOwner, key)
+        if not owner or owner.user_id != actor.id:
+            raise HTTPException(403, "无权使用该上传文件")
+    if not key.startswith("uploads/") or not get_store().exists(key):
+        raise HTTPException(400, "文件尚未上传完成")
+
+
+def find_duplicates(s: Session, items: list[BatchItem]) -> list[DuplicateUpload]:
+    """按文件内容查找重复上传：先比对已有试卷，再比对同一批中靠前的项。
+    解析失败（如学科选错）和已取消的试卷允许重新上传，不算重复；因 AI 不可用而未完成的仍算，可直接重试。"""
+    from .bank import compute_file_hash  # 避免循环导入
+
+    for it in items:
+        for key in it.file_keys:
+            check_upload(s, key)
+    with ThreadPoolExecutor(6) as pool:
+        hashes = list(pool.map(compute_file_hash, [it.file_keys for it in items]))
+    existing: dict[str, ParseJob] = {}
+    for j in s.scalars(select(ParseJob).where(
+            ParseJob.school_id == current_school(), ParseJob.kind.is_(None), ParseJob.file_hash.in_(set(hashes)),
+            or_(ParseJob.status.not_in(["failed", "cancelled"]), ParseJob.error.startswith(UNFINISHED)),
+    ).order_by(ParseJob.created_at)):
+        # 有多份时优先提示已完成的，其次是最近上传的
+        if j.file_hash not in existing or j.status == "done" or existing[j.file_hash].status != "done":
+            existing[j.file_hash] = j
+    out: list[DuplicateUpload] = []
+    first: dict[str, str] = {}
+    for i, (it, h) in enumerate(zip(items, hashes)):
+        name = it.file_names[0]
+        if j := existing.get(h):
+            out.append(DuplicateUpload(index=i, file_name=name, reason="existing", existing_name=j.file_name, job_id=j.id,
+                                       status=j.status, unfinished=j.status == "failed", created_at=j.created_at))
+        elif h in first:
+            out.append(DuplicateUpload(index=i, file_name=name, reason="same_upload", existing_name=first[h]))
+        first.setdefault(h, name)
+    return out
+
+
 def new_job(s: Session, file_keys: list[str], file_names: list[str], options: ParseOptions,
             batch_id: str | None = None) -> ParseJob:
     """校验上传的文件并创建排队中的解析任务（未提交事务，由调用方提交后入队）。"""
@@ -95,12 +156,7 @@ def new_job(s: Session, file_keys: list[str], file_names: list[str], options: Pa
     store = get_store()
     sizes = []
     for key in file_keys:
-        if actor and actor.role != "admin":
-            owner = s.get(UploadOwner, key)
-            if not owner or owner.user_id != actor.id:
-                raise HTTPException(403, "无权使用该上传文件")
-        if not key.startswith("uploads/") or not store.exists(key):
-            raise HTTPException(400, "文件尚未上传完成")
+        check_upload(s, key)
         size = store.size(key)
         # 直传对象存储时服务端无法在上传过程中限制大小，这里补查
         if size > get_settings().max_file_mb * 1024 * 1024:

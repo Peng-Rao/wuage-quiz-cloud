@@ -457,6 +457,24 @@ export interface CommitSkip {
   source: string
 }
 
+/** 上传的试卷与已有试卷（或同一批中另一份）内容完全相同 */
+export interface DuplicateUpload {
+  /** 在本次上传中的序号 */
+  index: number
+  fileName: string
+  /** existing 以前上传过 / same_upload 本次重复选择 */
+  reason: 'existing' | 'same_upload'
+  existingName: string
+  jobId: string | null
+  status: JobStatus | null
+  /** 以前上传的那份因 AI 不可用而未完成，可直接重试 */
+  unfinished: boolean
+  createdAt: string | null
+}
+
+/** 发现重复时询问用户：skip 跳过重复的、all 仍然全部解析、null 取消本次上传 */
+export type AskDuplicates = (items: DuplicateUpload[], total: number) => Promise<'skip' | 'all' | null>
+
 /** 试卷库中已有的同一份试卷 */
 export interface DuplicatePaper {
   id: string
@@ -490,8 +508,9 @@ export interface ParseApi {
   /**
    * 上传文件并创建解析任务（后端：逐个申请签名 → 直传对象存储 → POST /api/parse-jobs）。
    * 多张图片视为同一份试卷，按顺序作为连续页。
+   * 内容与已有试卷相同时先询问 onDuplicates，用户不再解析时返回 null。
    */
-  createJob(files: File[], options: ParseOptions, onUploadProgress?: (pct: number) => void): Promise<ParseJob>
+  createJob(files: File[], options: ParseOptions, onUploadProgress?: (pct: number) => void, onDuplicates?: AskDuplicates): Promise<ParseJob | null>
   getJob(jobId: string): Promise<ParseJob>
   /** 获取原始 PDF；仅管理员及有该学科权限的组长可读取 */
   getPdf(jobId: string, signal?: AbortSignal): Promise<Blob>
@@ -536,8 +555,8 @@ export interface ParseApi {
   clearCalibration(): Promise<void>
   /** 为尚未标注知识点的题补标（后台执行，进度见 stages 中 knowledge 阶段） */
   tagKnowledge(jobId: string): Promise<ParseJob>
-  /** 批量上传：每一项是一份试卷的文件（1 个 PDF / Word，或多张图片），各自后台排队解析 */
-  createBatch(papers: File[][], options: ParseOptions, onUploadProgress?: (pct: number) => void): Promise<ParseBatch>
+  /** 批量上传：每一项是一份试卷的文件（1 个 PDF / Word，或多张图片），各自后台排队解析；重复的处理同 createJob */
+  createBatch(papers: File[][], options: ParseOptions, onUploadProgress?: (pct: number) => void, onDuplicates?: AskDuplicates): Promise<ParseBatch | null>
   getBatch(batchId: string): Promise<ParseBatch>
   /** 任务列表，最新的在前 */
   listJobs(query?: JobListQuery): Promise<JobListPage>

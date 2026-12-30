@@ -18,18 +18,20 @@ export const STATUS_LABELS: Record<JobStatus, string> = {
   uploading: '上传中', queued: '排队中', running: '解析中', done: '已完成', failed: '失败', cancelled: '已取消',
 }
 
-/** 因 AI 不可用而未完成解析的试卷，错误说明以此开头（与服务端 ai_status.UNFINISHED 一致） */
-const UNFINISHED = '未完成：'
+/** 错误说明以这些前缀开头的失败任务另有状态名：
+ *  因 AI 不可用而未完成（服务端 ai_status.UNFINISHED）、与另一份内容相同而不再解析（services.DUPLICATE） */
+const SPECIAL: [prefix: string, label: string][] = [['未完成：', '未完成'], ['重复上传：', '重复']]
 
-export function isUnfinished(j: { status: string; error: string | null }): boolean {
-  return j.status === 'failed' && !!j.error?.startsWith(UNFINISHED)
+export function specialStatus(j: { status: string; error: string | null }): string | undefined {
+  return j.status === 'failed' ? SPECIAL.find(([prefix]) => j.error?.startsWith(prefix))?.[1] : undefined
 }
 
 export function statusLabel(j: { status: JobStatus; error: string | null }): string {
-  return isUnfinished(j) ? '未完成' : STATUS_LABELS[j.status]
+  return specialStatus(j) ?? STATUS_LABELS[j.status]
 }
 
-/** 失败原因；状态已显示「未完成」时去掉重复的前缀 */
+/** 失败原因；状态已显示「未完成」「重复」时去掉前缀 */
 export function failureText(error: string | null): string {
-  return (error ?? '').replace(UNFINISHED, '') || '解析失败'
+  const prefix = SPECIAL.find(([p]) => error?.startsWith(p))?.[0] ?? ''
+  return (error ?? '').slice(prefix.length) || '解析失败'
 }
