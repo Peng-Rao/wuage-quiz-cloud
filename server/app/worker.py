@@ -71,6 +71,9 @@ async def run_task(kind: str, job_id: str) -> None:
     elif kind == "eval":
         from .evaluation import run_eval
         await run_eval(job_id)
+    elif kind == "audit":
+        from .audit import run_audit
+        await run_audit()
     else:
         await run_job_safely(job_id)
 
@@ -301,6 +304,7 @@ class Worker:
         self.redis: RedisQueue | None = None
         self.consumer: RedisConsumer | None = None
         self.price_task: asyncio.Task | None = None
+        self.audit_task: asyncio.Task | None = None
 
     def _put(self, kind: str, job_id: str) -> None:
         if self.redis is not None:
@@ -322,6 +326,9 @@ class Worker:
     def enqueue_eval(self, run_id: str) -> None:
         self._put("eval", run_id)
 
+    def enqueue_audit(self, day: str) -> None:
+        self._put("audit", day)
+
     def start(self) -> None:
         """网页服务启动时调用：未配置 Redis 时在本进程执行任务；配置了 Redis 时默认只入队（RUN_WORKER=true 时也在本进程执行）。"""
         s = get_settings()
@@ -331,6 +338,7 @@ class Worker:
         # 网页服务也定时抓取单价（Worker 停止时单价照常更新）；多个进程由数据库中的抓取时间去重
         if s.price_refresh_hours > 0:
             self.price_task = asyncio.get_running_loop().create_task(price_refresh_loop())
+        self.audit_task = asyncio.get_running_loop().create_task(audit_loop())
         if not s.redis_url:
             # 队列绑定创建它的事件循环；每次启动（如测试中多次启动应用）都需要新建
             self.local = LocalQueue()
@@ -342,9 +350,10 @@ class Worker:
             asyncio.get_running_loop().create_task(self.consumer.start())
 
     async def stop(self) -> None:
-        if self.price_task is not None:
-            self.price_task.cancel()
-            self.price_task = None
+        for t in (self.price_task, self.audit_task):
+            if t is not None:
+                t.cancel()
+        self.price_task = self.audit_task = None
         if self.local is not None:
             await self.local.stop()
         if self.consumer is not None:
@@ -383,6 +392,28 @@ async def price_refresh_loop() -> None:
         except Exception:  # noqa: BLE001
             log.exception("更新模型单价失败")
         await asyncio.sleep(PRICE_CHECK_INTERVAL)
+
+
+# 检查是否到了题库巡检的时间（每天一次，时段见 app/audit.py）
+AUDIT_CHECK_INTERVAL = 600
+
+
+async def audit_loop() -> None:
+    """每天在大模型空闲时段把题库巡检排入队列；多个网页服务进程由数据库中的日期去重。"""
+    from .audit import claim
+    from .runtime_settings import sync
+
+    while True:
+        try:
+            await asyncio.to_thread(sync)
+            if day := await asyncio.to_thread(claim, get_settings()):
+                log.info("开始 %s 的题库巡检", day)
+                worker.enqueue_audit(day)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("安排题库巡检失败")
+        await asyncio.sleep(AUDIT_CHECK_INTERVAL)
 
 
 def size_executor(concurrency: int) -> None:

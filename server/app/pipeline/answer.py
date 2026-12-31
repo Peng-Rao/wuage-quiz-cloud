@@ -27,17 +27,26 @@ log = logging.getLogger(__name__)
 
 LETTERS = "ABCDEFGH"
 
+# 讲解的写法，题目 Agent 与 AI 生成答案共用
+EXPLAIN_RULES = """- 面向学生，讲清「为什么这样想」，按以下几段写，每段另起一行，以标题开头：
+  【分析】考查什么、题目的关键条件和突破口，1–3 句。
+  【详解】完整的推理或计算步骤，分步换行，写出依据（定理、公式、原文语句）；多个小问按（1）（2）分开写；选择题说明正确选项为什么对、其余选项错在哪里。
+  【易错】学生常犯的错误或同类题的方法，1–2 句；确实没有可写的可以省略这一段。
+- 详略与难度相称：基础题简洁，综合题步骤完整。不要写「故选」之外的套话，不要提到「AI」「本系统」。"""
+
 SYSTEM = """你是经验丰富的中国中小学{subject}教师，请为下面这道{stage}{grade}试题给出标准答案和解析，只输出 JSON：
 {{"answer": "...", "analysis": "...", "uncertain": false, "reason": ""}}
 
 要求：
 1. 单选题 answer 只写一个选项字母，如 "B"；多选题写全部正确选项字母，按字母顺序，如 "ACD"。
 2. 填空题 answer 按空的顺序写出每空答案，多个空用「；」分隔。
-3. 解答题 answer 写各小问的最终结论，如「（1）…；（2）…」；analysis 写关键解题步骤，条理清楚、简洁。
+3. 解答题 answer 写各小问的最终结论，如「（1）…；（2）…」。
 4. 数学、物理、化学公式用 LaTeX，行内公式用 $...$ 包裹；化学式可直接写，如 H₂O 或 $\\mathrm{{H_2O}}$。
 5. 题目的配图（如有）按顺序附在题目文字之后，请结合图片作答。题目依赖你看不到的图片、表格或材料，或题目文字不完整导致无法确定答案时，仍给出最可能的答案，
    并将 uncertain 设为 true，在 reason 中用一句话说明原因。
-6. 不要编造题目中没有给出的条件。"""
+6. 不要编造题目中没有给出的条件。
+7. analysis 写讲解：
+""" + EXPLAIN_RULES
 
 
 ANSWER_PROMPT = prompt(SYSTEM)
@@ -100,6 +109,7 @@ def _task_incr(job_id: str, key: str) -> None:
 def _save_bank(s: Session, b: BankQuestion, answer: str, analysis: str | None, note: str | None) -> None:
     b.answer, b.analysis = answer, analysis
     b.answer_source, b.answer_note = "ai", note
+    b.analysis_source = "ai" if analysis else None
     # 题目内容有变化，需老师核对后重新审核（与重新入库一致），归属保留
     b.reviewed_at, b.reviewed_by = None, None
     d = s.get(DraftQuestion, b.source_draft_id)
@@ -107,6 +117,7 @@ def _save_bank(s: Session, b: BankQuestion, answer: str, analysis: str | None, n
         # 草稿题状态不变：已保存的仍与题库一致
         d.answer, d.analysis = answer, analysis
         d.answer_source, d.answer_note = "ai", note
+        d.analysis_source = b.analysis_source
 
 
 async def _answer_one(qid: str, meta: dict, overwrite: bool, sem: asyncio.Semaphore, bank: bool = False) -> bool:
@@ -145,6 +156,7 @@ async def _answer_one(qid: str, meta: dict, overwrite: bool, sem: asyncio.Semaph
                 return True
             q.answer, q.analysis = answer, analysis
             q.answer_source, q.answer_note = "ai", note
+            q.analysis_source = "ai" if analysis else None
             q.status = "draft"
             s.commit()
         return True

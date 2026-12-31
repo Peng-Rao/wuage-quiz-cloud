@@ -1,4 +1,4 @@
-"""解析流水线：归一化 → 文档解析（ocr）→ 试卷分类 → 拆题 → 知识点 → 难度。"""
+"""解析流水线：归一化 → 文档解析（ocr）→ 试卷分类 → 拆题 → Agent 精修 → 知识点 → 难度 → 查重。"""
 
 import asyncio
 import logging
@@ -14,7 +14,7 @@ from ..bank import auto_commit
 from ..similar import dedupe_job
 from ..storage import ObjectStore, get_store
 from ..usage import current_job
-from . import answer_sheet, difficulty
+from . import answer_sheet, difficulty, question_agent, structure_agent
 from .classify import classify
 from .docx_pdf import docx_to_pdf, locate_blocks
 from ..original_pdf import cache_key as original_cache_key
@@ -24,12 +24,13 @@ from .ir import Block
 from .llm import LLMError
 from .parsers.router import AllParsersFailed, build_parser, parse_with_fallback
 from .segment import segment, units_from_blocks
+from .vision import page_input
 
 log = logging.getLogger(__name__)
 
 # 各阶段在总进度中的区间
-SPAN = {"ocr": (0, 50), "classify": (50, 58), "segment": (58, 86), "knowledge": (86, 88), "difficulty": (88, 90),
-        "dedupe": (90, 100)}
+SPAN = {"ocr": (0, 35), "classify": (35, 40), "segment": (40, 55), "agent": (55, 88), "knowledge": (88, 92),
+        "difficulty": (92, 94), "dedupe": (94, 100)}
 
 
 class UserFacingError(Exception):
@@ -210,12 +211,16 @@ async def run_job(job_id: str) -> None:
             raise UserFacingError("识别为参考答案，但未能提取出各题答案，请重试") from e
         ctx.update(answer_sheet={"answers": answers, "papers": []})
         ctx.stage("segment", "done", f"参考答案 · {len(answers)} 题")
-        for st in ("knowledge", "difficulty", "dedupe"):
+        for st in ("agent", "knowledge", "difficulty", "dedupe"):
             ctx.stage(st, "skipped")
         await answer_sheet.link(job_id, settings)
         ctx.update(status="done", progress=100, warnings=warnings)
         return
-    seg = await segment(units, settings, with_answer=options.get("answer", True))
+    use_agent = settings.agent_enabled and settings.llm_enabled and options.get("agent", True)
+    review = structure_agent.reviewer(
+        settings, (lambda page: page_input(job_id, page)) if settings.vision_enabled else None,
+        on_note=lambda note: ctx.stage("segment", "running", note)) if use_agent else None
+    seg = await segment(units, settings, with_answer=options.get("answer", True), review=review)
     if not seg.questions and parser == "docx":
         # 本地解析的内容识别不出题目（如排版特殊、题号是图片）：改用解析链中的其他引擎（MinerU）重新识别
         log.info("任务 %s 本地 Word 解析未识别到题目，改用其他解析引擎", job_id)
@@ -224,29 +229,53 @@ async def run_job(job_id: str) -> None:
         doc, block_ids, blocks_by_id, parser = await ocr(exclude=("docx",))
         ctx.stage("segment", "running")
         units = units_from_blocks(doc.blocks, block_ids)
-        seg = await segment(units, settings, with_answer=options.get("answer", True))
+        seg = await segment(units, settings, with_answer=options.get("answer", True), review=review)
     warnings += seg.warnings
     if not seg.questions:
         # AI 不可用时规则拆不出题，不代表文件有问题：标为未完成，恢复后可重试
         raise UserFacingError(ai_status.UNFINISHED_ERROR if ai_status.is_down(settings)
                               else "未识别到题目，请确认上传的是试卷，或检查题号格式")
     coefs = difficulty.estimate(seg.questions)
+    flags: dict[str, list[str]] = {}
     with SessionLocal() as s:
         for i, (q, coef) in enumerate(zip(seg.questions, coefs), 1):
             # 阅读材料的配图排在题目配图之前；原图区域先题目后材料（页码取题目所在页）
             regions = _regions(q.unit_ids, blocks_by_id) + _regions(q.material_unit_ids, blocks_by_id)
             images = [f"jobs/{job_id}/blocks/{bid}.{blocks_by_id[bid].image_ext}"
                       for bid in q.material_unit_ids + q.unit_ids if blocks_by_id[bid].image]
+            qid = "q" + uuid.uuid4().hex[:20]
+            flags[qid] = q.flags
             s.add(DraftQuestion(
-                id="q" + uuid.uuid4().hex[:20], job_id=job_id, no=i, type=q.type, score=q.score,
+                id=qid, job_id=job_id, no=i, type=q.type, score=q.score,
                 page=regions[0]["page"] if regions else 1, stem=q.stem, material=q.material, options=q.options,
                 answer=q.answer,
-                answer_source="paper" if q.answer else None,
+                answer_source="paper" if q.answer else None, analysis_source="paper" if q.analysis else None,
                 analysis=q.analysis, knowledge_points=[], coef=coef, difficulty_source="baseline", confidence=q.confidence,
                 block_ids=q.unit_ids, regions=regions, images=images, duplicate_of=None, status="draft",
             ))
         s.commit()
     ctx.stage("segment", "done", f"{len(seg.questions)} 道题" + ("" if seg.used_llm else "（规则）"))
+
+    # ---- agent：逐题精修（排版、核对答案、讲解）；放在知识点、查重之前，后续步骤使用整理好的题目 ----
+    if not options.get("agent", True) or not settings.agent_enabled:
+        ctx.stage("agent", "skipped")
+    elif not settings.llm_enabled:
+        ctx.stage("agent", "skipped", "未配置大模型")
+    elif not seg.used_llm:
+        # 规则拆题的结果未经核对（多为大模型不可用），逐题精修没有意义
+        ctx.stage("agent", "skipped", "拆题未经大模型核对")
+    else:
+        ctx.stage("agent", "running", f"0 / {len(seg.questions)} 题")
+
+        def on_question(done: int, total: int) -> None:
+            ctx.stage("agent", "running", f"{done} / {total} 题")
+            ctx.progress("agent", done / total)
+
+        refined = await question_agent.refine_job(job_id, flags=flags, with_answer=options.get("answer", True),
+                                                  on_progress=on_question)
+        ctx.stage("agent", "done", refined.note())
+        if refined.failed:
+            warnings.append(f"{refined.failed} 道题未完成 Agent 精修，已保留原识别结果")
 
     # ---- knowledge：知识点标注（同一次调用给出难度评估） ----
     ai_difficulty: dict[str, float] | None = None
@@ -283,13 +312,12 @@ async def run_job(job_id: str) -> None:
     else:
         ctx.stage("dedupe", "skipped")
 
-    # ---- 自动入库：确定的题直接保存到题库，不确定的留给人工审核（评测任务不入库） ----
+    # ---- 自动入库：可以使用的题直接保存到题库，存疑的由每日巡检复查（评测任务不入库） ----
     if settings.auto_commit and kind != "eval":
         try:
             with SessionLocal() as s:
                 job = s.get(ParseJob, job_id)
-                res = auto_commit(s, job, settings.auto_commit_min_confidence, settings.auto_commit_require_answer,
-                              settings.auto_commit_rule_only)
+                res = auto_commit(s, job, settings.auto_commit_require_answer, settings.auto_commit_rule_only)
                 s.commit()
             warnings.append(res.note())
         except Exception:  # noqa: BLE001 — 自动入库失败不影响解析结果，题目仍可人工入库

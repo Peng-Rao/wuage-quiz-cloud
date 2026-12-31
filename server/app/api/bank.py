@@ -7,13 +7,15 @@ from ..bank import (
     SORTS, BankFilter, PaperFilter, bank_out, chapter_counts, knowledge_counts, list_papers, paper_detail,
     question_facets, remove_paper, search_questions, sync_meta,
 )
+from ..audit import status as audit_status
 from ..auth import admin, require_subject, staff
 from ..chapters import versions
 from ..db import BankQuestion, DraftQuestion, KnowledgeTree, get_session
 from ..knowledge_tree import resolve_kps
 from ..pipeline.answer import pick_bank_questions
+from ..pipeline.question_agent import ORIGINAL_FIELDS, restore
 from ..schemas import (
-    AnswerTask, BankQuestionOut, BankQuestionPage, DraftQuestionPatch, GenerateBankAnswersRequest, Model, PaperDetail,
+    AnswerTask, AuditStatus, BankQuestionOut, BankQuestionPage, DraftQuestionPatch, GenerateBankAnswersRequest, Model, PaperDetail,
     PaperMeta, PaperPage, QuestionFacets, TextbookVersion,
 )
 from ..services import current_school, get_job, not_found
@@ -73,6 +75,10 @@ def update_bank_question(qid: str, patch: DraftQuestionPatch, s: Session = Depen
     if {"answer", "analysis"} & changed.keys():
         changed["answer_source"] = "manual" if changed.get("answer", b.answer) else None
         changed["answer_note"] = None
+    if "analysis" in changed:
+        changed["analysis_source"] = "manual" if changed["analysis"] else None
+    if {"type", "stem", "options", "answer", "analysis"} & changed.keys():
+        changed["agent"] = None  # 恢复精修前的内容会丢掉老师的修改
     if {"stem", "options"} & changed.keys():
         # 向量按旧题干算出，作废后相似题检索改用文字比对
         changed["embedding"], changed["embedding_model"] = None, None
@@ -87,6 +93,29 @@ def update_bank_question(qid: str, patch: DraftQuestionPatch, s: Session = Depen
             d.difficulty_source = "manual"
     s.commit()
     return bank_out(b)
+
+
+@router.post("/api/bank/questions/{qid}/restore", response_model=BankQuestionOut, dependencies=[Depends(admin)])
+def restore_bank_question(qid: str, s: Session = Depends(get_session)) -> BankQuestionOut:
+    """撤销 Agent 对已入库题目的最近一次修改（来源草稿题一并恢复）；之后巡检不再改动本题。"""
+    b = s.get(BankQuestion, qid)
+    if b is None or b.school_id != current_school():
+        raise not_found("题目")
+    if not restore(b):
+        raise HTTPException(400, "本题没有可恢复的原内容")
+    d = s.get(DraftQuestion, b.source_draft_id)
+    if d is not None:
+        for k in ORIGINAL_FIELDS:
+            setattr(d, k, getattr(b, k))
+        d.agent = b.agent
+    s.commit()
+    return bank_out(b)
+
+
+@router.get("/api/bank/audit", response_model=AuditStatus, dependencies=[Depends(staff)])
+def bank_audit() -> AuditStatus:
+    """题库巡检的设置与最近一次结果。"""
+    return AuditStatus(**audit_status())
 
 
 @router.get("/api/bank/knowledge-counts", response_model=dict[str, int])

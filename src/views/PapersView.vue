@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TYPE_ORDER, coefToDiff } from '@/data/mock'
-import { bankApi, type FacetCount, type PaperFacets, type PaperPage, type PaperSummary } from '@/api/bank'
+import { bankApi, type AuditStatus, type FacetCount, type PaperFacets, type PaperPage, type PaperSummary } from '@/api/bank'
 import { fromBank, useBasketStore } from '@/stores/basket'
 import { useAuthStore } from '@/stores/auth'
 import LoadingState from '@/components/LoadingState.vue'
@@ -97,6 +97,18 @@ function previewPdf(p: PaperSummary) {
   pdfOpen.value = true
 }
 
+// 题库巡检：每天在大模型空闲时段抽查一部分题并自动修正
+const audit = ref<AuditStatus | null>(null)
+if (auth.isStaff) bankApi.auditStatus().then((a) => { audit.value = a.enabled ? a : null }, () => {})
+const auditText = computed(() => {
+  const a = audit.value
+  if (!a) return ''
+  const plan = `每日巡检：${a.startHour}–${a.endHour} 时自动抽查 ${a.daily} 道题并修正`
+  if (!a.lastAt) return `${plan}，尚未运行`
+  const day = new Date(a.lastAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+  return `${plan} · ${day} 检查 ${a.scanned} 道，修正 ${a.fixed} 道${a.flagged ? `，${a.flagged} 道仍有疑问` : ''}`
+})
+
 // 整卷加入试题篮
 const adding = reactive<Record<string, 'loading' | 'done'>>({})
 async function addPaper(p: PaperSummary) {
@@ -147,6 +159,7 @@ async function addPaper(p: PaperSummary) {
       </div>
     </div>
 
+    <p v-if="auditText" class="audit">{{ auditText }}</p>
     <div class="toolbar">
       <span>共 <b class="count">{{ data?.total ?? 0 }}</b> 套试卷</span>
       <span v-if="filters.q" class="kw">关键词「{{ filters.q }}」<button class="btn-link" aria-label="清除关键词" @click="setQuery({ q: undefined })">×</button></span>
@@ -203,6 +216,7 @@ async function addPaper(p: PaperSummary) {
 </template>
 
 <style scoped>
+.audit { margin: 0; font-size: 12px; color: var(--c-text-4); }
 .crumb { display: flex; gap: 8px; font-size: 13px; color: var(--c-text-4); margin-bottom: -4px; }
 .crumb a { color: var(--c-text-3); }
 .cats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px; padding: 0 20px 0 28px; }

@@ -133,6 +133,13 @@ function openEdit(q: BankQuestion, no: number) {
   editing.value = { q, no }
   editOpen.value = true
 }
+async function restore(q: BankQuestion) {
+  try {
+    onEdited(await bankApi.restoreQuestion(q.id))
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
 function onEdited(q: BankQuestion) {
   result.value = { ...result.value, items: result.value.items.map((x) => (x.id === q.id ? q : x)) }
 }
@@ -240,7 +247,7 @@ function resetFilters() {
         :show-answer="showAns(q.id)" :in-basket="basket.has(q.id)"
         @toggle-answer="ansOpen[q.id] = !showAns(q.id)" @toggle-basket="basket.toggle(fromBank(q))"
         :can-similar="auth.isStaff" @similar="openSimilar(q, (page - 1) * PAGE_SIZE + i + 1)"
-        :can-edit="auth.isAdmin" @edit="openEdit(q, (page - 1) * PAGE_SIZE + i + 1)"
+        :can-edit="auth.isAdmin" @restore="restore(q)" @edit="openEdit(q, (page - 1) * PAGE_SIZE + i + 1)"
       />
     </div>
 

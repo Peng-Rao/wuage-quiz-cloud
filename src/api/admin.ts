@@ -57,7 +57,7 @@ export interface ExamItem {
 export interface ExamPage { items: ExamItem[]; total: number; byStatus: Record<string, number> }
 export interface ExamQuestion {
   id: string; no: number; type: string; score: number; page: number; stem: string
-  status: string; confidence: number; hasAnswer: boolean; knowledge: string[]
+  status: string; hasAnswer: boolean; knowledge: string[]
 }
 export interface ExamDetail extends ExamItem {
   meta: PaperMeta | null

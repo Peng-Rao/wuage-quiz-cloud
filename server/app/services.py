@@ -15,7 +15,7 @@ from .auth import require_subject
 from .config import get_settings
 from .pipeline.files import validate_kinds
 from .schemas import (
-    PARSE_STAGES, REVIEW_CONFIDENCE, BatchItem, DraftQuestionOut, DuplicateUpload, JobListItem, ParseJobOut, ParseOptions,
+    PARSE_STAGES, BatchItem, DraftQuestionOut, DuplicateUpload, JobListItem, ParseJobOut, ParseOptions,
     QuestionSource, RecentUpload,
 )
 from .storage import get_store
@@ -47,27 +47,26 @@ def get_question(s: Session, qid: str) -> DraftQuestion:
     return q
 
 
-def _counts(s: Session, job_id: str) -> tuple[int, int, int]:
+def _counts(s: Session, job_id: str) -> tuple[int, int]:
     row = s.execute(
         select(
             func.count(DraftQuestion.id),
-            func.count().filter(DraftQuestion.confidence < REVIEW_CONFIDENCE),
             func.count().filter(DraftQuestion.status == "saved"),
         ).where(DraftQuestion.job_id == job_id)
     ).one()
-    return int(row[0]), int(row[1]), int(row[2])
+    return int(row[0]), int(row[1])
 
 
 def job_out(s: Session, job: ParseJob) -> ParseJobOut:
     from .usage import job_rows, summarize  # 避免循环导入
 
-    total, review, saved = _counts(s, job.id)
+    total, saved = _counts(s, job.id)
     rows = job_rows(s, job.id)
     return ParseJobOut(
         id=job.id, batch_id=job.batch_id, file_name=job.file_name, file_count=job.file_count, file_size=job.file_size,
         file_type=job.file_type, page_count=job.page_count, options=job.options, parser=job.parser,
         status=job.status, progress=job.progress, stages=job.stages, meta=job.meta,
-        question_count=total, review_count=review, saved_count=saved, error=job.error,
+        question_count=total, saved_count=saved, error=job.error,
         usage=summarize(rows) if rows else None, answer_task=job.answer_task,
         answer_sheet=job.answer_sheet,
         eval_sample_id=s.scalar(select(EvalSample.id).where(EvalSample.job_id == job.id)), created_at=job.created_at,
@@ -75,11 +74,11 @@ def job_out(s: Session, job: ParseJob) -> ParseJobOut:
 
 
 def list_item(s: Session, job: ParseJob) -> JobListItem:
-    total, review, saved = _counts(s, job.id)
+    total, saved = _counts(s, job.id)
     current = next((x["stage"] for x in job.stages if x["status"] == "running"), None)
     return JobListItem(
         id=job.id, batch_id=job.batch_id, file_name=job.file_name, file_type=job.file_type, status=job.status,
-        progress=job.progress, current_stage=current, question_count=total, review_count=review, saved_count=saved,
+        progress=job.progress, current_stage=current, question_count=total, saved_count=saved,
         sheet_count=len(job.answer_sheet["answers"]) if job.answer_sheet else None,
         error=job.error, created_at=job.created_at,
     )
@@ -189,8 +188,8 @@ def new_job(s: Session, file_keys: list[str], file_names: list[str], options: Pa
 
 
 def recent_out(s: Session, job: ParseJob) -> RecentUpload:
-    total, review, saved = _counts(s, job.id)
-    return RecentUpload(job_id=job.id, file_name=job.file_name, question_count=total, review_count=review,
+    total, saved = _counts(s, job.id)
+    return RecentUpload(job_id=job.id, file_name=job.file_name, question_count=total,
                         saved_count=saved, created_at=job.created_at)
 
 
@@ -261,6 +260,9 @@ def merge_with_previous(s: Session, q: DraftQuestion) -> None:
     sources = {x.answer_source for x in (prev, q) if x.answer}
     prev.answer_source = sources.pop() if len(sources) == 1 else ("manual" if sources else None)
     prev.answer_note = "；".join(x for x in (prev.answer_note, q.answer_note) if x) or None
+    written = {x.analysis_source for x in (prev, q) if x.analysis}
+    prev.analysis_source = written.pop() if len(written) == 1 else ("manual" if written else None)
+    prev.agent = None  # 精修前的内容只对应合并前的题
     prev.coef = round((prev.coef * prev.score + q.coef * q.score) / score, 2) if score else prev.coef
     prev.score = score
     prev.knowledge_points = kps
@@ -304,6 +306,7 @@ def split_sub_questions(s: Session, q: DraftQuestion) -> None:
             stem=head + part, material=q.material, options=list(q.options),
             answer=answers[i] if answers and len(answers) == n else (q.answer if i == 0 else None),
             analysis=q.analysis if i == 0 else None, answer_source=q.answer_source, answer_note=q.answer_note,
+            analysis_source=q.analysis_source if i == 0 else None,
             knowledge_points=list(q.knowledge_points), coef=q.coef,
             confidence=q.confidence, block_ids=list(q.block_ids), regions=list(q.regions), images=list(q.images),
             duplicate_of=None, status="draft",

@@ -77,6 +77,7 @@ const UP_OPT_LABELS: [keyof ParseOptions, string, string][] = [
   ['ocr', '文字识别', '提取图片与扫描件中的题目文字'],
   ['answer', '答案与解析', '识别并关联试卷中的答案解析'],
   ['dedupe', '题库查重', '对比已有题目，合并重复内容'],
+  ['agent', 'Agent 精修', '整理排版、核对答案并补充讲解'],
   ['knowledge', '知识点标注', '自动匹配题目对应的知识点'],
 ]
 
@@ -131,10 +132,10 @@ async function openSimilar(q: DraftQuestion) {
 
 // ---- 核对 ----
 const ptab = ref('全部')
-const PTABS = ['全部', ...QUESTION_TYPES, '待核对']
+const PTABS = ['全部', ...QUESTION_TYPES, '未入库']
 
 const shown = computed(() => questions.value.filter((q) =>
-  ptab.value === '全部' ? true : ptab.value === '待核对' ? store.isLow(q) : q.type === ptab.value,
+  ptab.value === '全部' ? true : ptab.value === '未入库' ? q.status !== 'saved' : q.type === ptab.value,
 ))
 
 const cnt = (d: Difficulty) => questions.value.filter((q) => coefToDiff(q.coef) === d).length
@@ -315,7 +316,7 @@ async function forceCommit() {
       <section class="parsed">
         <div class="card summary">
           <span class="summary-count">已拆分 <b>{{ questions.length }}</b> 道题</span>
-          <span v-if="store.reviewCount" class="warn">{{ store.reviewCount }} 道题识别置信度较低，建议核对</span>
+          <button v-if="store.pendingCount" class="warn pending" title="题目不完整、缺少答案或与题库重复，补全后可手动保存" @click="ptab = '未入库'">{{ store.pendingCount }} 道题未自动入库 ›</button>
           <LoadingState v-if="store.answering && store.answerTask" compact class="ai-progress" :label="`AI 解答中 ${store.answerTask.done + store.answerTask.failed} / ${store.answerTask.total}`" />
           <LoadingState v-else-if="busy.has('answers')" compact class="ai-progress" label="正在申请 AI 解答任务…" />
           <button
@@ -344,11 +345,11 @@ async function forceCommit() {
 
         <ParsedQuestionCard
           v-for="q in shown" :key="q.id"
-          :q="q" :selected="selected.has(q.id)" :busy="busy.has(q.id)" :low="store.isLow(q)" :is-first="q.no === 1"
+          :q="q" :selected="selected.has(q.id)" :busy="busy.has(q.id)" :is-first="q.no === 1"
           :answering="store.isAnswering(q)"
           @toggle="store.toggleSelect(q.id)"
           @cycle-type="cycleType(q)" @cycle-diff="cycleDiff(q)"
-          @edit="openEdit(q)" @merge="store.mergeWithPrevious(q.id)" @split="store.splitSubQuestions(q.id)"
+          @edit="openEdit(q)" @restore="store.restoreQuestion(q.id)" @merge="store.mergeWithPrevious(q.id)" @split="store.splitSubQuestions(q.id)"
           @source="openSource(q)" @similar="openSimilar(q)" @ai-answer="store.generateAnswers({ questionIds: [q.id] })"
         />
         <div v-if="!shown.length" class="card empty">当前筛选下没有题目</div>
@@ -471,7 +472,7 @@ async function forceCommit() {
 .summary { padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .summary-count { font-size: 14px; }
 .summary-count b { color: var(--c-primary); }
-.warn { font-size: 13px; color: var(--c-primary-dark); background: var(--c-primary-soft); border-radius: var(--r-sm); padding: 3px 10px; }
+.warn { font-size: 13px; color: var(--c-primary-dark); background: var(--c-primary-soft); border-radius: var(--r-sm); border: none; padding: 3px 10px; }
 .ptabs { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
 .ai-gen {
   border: 1px solid var(--c-primary); background: var(--c-surface); color: var(--c-primary); border-radius: var(--r-sm);

@@ -205,7 +205,7 @@ def test_patch_only_marks_real_changes(client, paper):  # noqa: F811
         "stem": q["stem"] + "。", "answer": q["answer"], "analysis": q["analysis"],
         "knowledgePoints": [{"id": "kp_随便", "name": "集合的基本运算"}, {"id": "x", "name": " 集合的基本运算 "}],
     }).json()
-    assert r["answerSource"] == "paper" and r["confidence"] == 1.0
+    assert r["answerSource"] == "paper"
     # 名称与内置知识树节点「1.3 集合的基本运算」一致（忽略编号），归入该节点
     [kp] = r["knowledgePoints"]
     assert kp["inTree"] and kp["name"] == "1.3 集合的基本运算" and kp["path"].endswith("1.3 集合的基本运算")

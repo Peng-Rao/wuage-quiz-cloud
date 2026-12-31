@@ -194,18 +194,24 @@ class DraftQuestion(Base):
     analysis: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 答案来源：paper 原卷识别 / ai 大模型生成 / manual 人工修改
     answer_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # 解析来源，取值同上：原卷只有答案时，解析可由 AI 补充
+    analysis_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # AI 生成答案的提示，如「题目含图，AI 未看到图片，答案可能不准确」
     answer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     knowledge_points: Mapped[list[Any]] = mapped_column(JSON, default=list)
     coef: Mapped[float] = mapped_column(Float)
     # 难度来源：baseline 按题位估算 / ai 大模型评估 / manual 老师调整
     difficulty_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # 识别与核对的可靠程度 0–1：只在内部用于安排巡检的先后，不影响入库
     confidence: Mapped[float] = mapped_column(Float)
     block_ids: Mapped[list[Any]] = mapped_column(JSON, default=list)
     regions: Mapped[list[Any]] = mapped_column(JSON, default=list)
     images: Mapped[list[Any]] = mapped_column(JSON, default=list)  # 题目内图片的存储 key
     duplicate_of: Mapped[str | None] = mapped_column(String(48), nullable=True)
     status: Mapped[str] = mapped_column(String(8), default="draft")
+    # Agent 精修记录：{original: 精修前的内容, changes: 改动的部分, verified, complete, trace: 依次使用的工具}；
+    # 老师恢复原内容后为 {restored: true}；未精修为空
+    agent: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # 相似题检索用的文本向量（启用 EMBEDDING_MODEL 时）
     embedding: Mapped[list[Any] | None] = mapped_column(ListVector(), nullable=True)
     embedding_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -285,7 +291,12 @@ class BankQuestion(Base):
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     analysis: Mapped[str | None] = mapped_column(Text, nullable=True)
     answer_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    analysis_source: Mapped[str | None] = mapped_column(String(8), nullable=True)
     answer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 最近一次 Agent 修改的记录，结构同 DraftQuestion.agent
+    agent: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # 最近一次巡检（或入库前已由 Agent 核对）的时间，见 app/audit.py
+    audited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     knowledge_points: Mapped[list[Any]] = mapped_column(JSON, default=list)
     coef: Mapped[float] = mapped_column(Float)
     images: Mapped[list[Any]] = mapped_column(JSON, default=list)

@@ -3,6 +3,7 @@ import LazyImg from '@/components/LazyImg.vue'
 import { computed, ref, watch } from 'vue'
 import type { DraftQuestion } from '@/api/parse'
 import { coefToDiff, type Difficulty } from '@/data/mock'
+import AnalysisText from '@/components/AnalysisText.vue'
 import MathText from '@/components/MathText.vue'
 import MaterialText from '@/components/MaterialText.vue'
 import { optionCols, optionLabel, provideSubject } from '@/utils/subject'
@@ -12,7 +13,6 @@ const props = defineProps<{
   q: DraftQuestion
   selected: boolean
   busy: boolean
-  low: boolean
   isFirst: boolean
   /** 本题在排队或正在由 AI 生成答案 */
   answering?: boolean
@@ -24,6 +24,7 @@ defineEmits<{
   cycleType: []
   cycleDiff: []
   edit: []
+  restore: []
   merge: []
   split: []
   source: []
@@ -38,6 +39,10 @@ const diff = computed(() => coefToDiff(props.q.coef))
 const filled = computed(() => Math.max(1, Math.round(props.q.coef * 5)))
 const hasAnswer = computed(() => !!props.q.answer)
 const showAnswer = ref(false)
+/** 老师恢复原文后只剩标记，没有改动记录 */
+const agent = computed(() => (props.q.agent?.original ? props.q.agent : null))
+const showOriginal = ref(false)
+watch(agent, (a) => { if (!a) showOriginal.value = false })
 
 const SOURCE_LABEL = { paper: '已关联答案解析', ai: 'AI 生成答案', manual: '已人工修改答案' } as const
 const answerLabel = computed(() => SOURCE_LABEL[props.q.answerSource ?? 'paper'])
@@ -49,7 +54,7 @@ watch(() => props.q.answerSource, (src, prev) => {
 </script>
 
 <template>
-  <article class="card pq" :class="{ low, busy }">
+  <article class="card pq" :class="{ busy }">
     <div class="pq-body">
       <button
         class="check" :class="{ on: selected }" role="checkbox" :aria-checked="selected"
@@ -60,7 +65,10 @@ watch(() => props.q.answerSource, (src, prev) => {
           <span class="pq-no">第 {{ q.no }} 题</span>
           <button class="type-btn" title="点击切换题型" :disabled="busy" @click="$emit('cycleType')">{{ q.type }} ▾</button>
           <span class="muted-2">{{ q.score }} 分 · 原卷第 {{ q.page }} 页</span>
-          <span v-if="low" class="low-tag">待核对 · 置信度 {{ Math.round(q.confidence * 100) }}%</span>
+          <button
+            v-if="agent" class="agent-tag" :class="{ ok: agent.verified }" :aria-expanded="showOriginal"
+            :title="agent.verified ? '答案经过 Agent 核对，点击对照识别原文' : '点击对照识别原文'" @click="showOriginal = !showOriginal"
+          >{{ agent.verified ? '✓ Agent 已核对' : 'Agent 已整理' }}{{ agent.changes.length ? ` · ${agent.changes.join('、')}` : '' }}</button>
           <button v-if="q.duplicateOf" class="dup-tag" title="查看题库中的相似题" @click="$emit('similar')">题库已有相似题 ›</button>
           <span v-if="q.status === 'saved'" class="saved-tag">已入库</span>
         </div>
@@ -75,10 +83,21 @@ watch(() => props.q.answerSource, (src, prev) => {
           <span v-for="(o, i) in q.options" :key="i"><b>{{ optionLabel(layout, i) }}</b><MathText :text="o" /></span>
         </div>
         <div v-if="showAnswer && hasAnswer" class="ans" :class="{ ai: q.answerSource === 'ai' }">
-          <span v-if="q.answerSource === 'ai'" class="ai-tag">AI 生成 · 请核对</span>
+          <span v-if="q.answerSource === 'ai'" class="ai-tag">{{ agent?.verified ? 'AI 作答 · 两次独立作答一致' : 'AI 生成 · 请核对' }}</span>
+          <span v-else-if="q.analysisSource === 'ai'" class="ai-tag">讲解由 AI 编写</span>
           <p><b>【答案】</b><MathText :text="q.answer ?? ''" /></p>
-          <p v-if="q.analysis"><b>【解析】</b><MathText :text="q.analysis" /></p>
+          <div v-if="q.analysis"><b>【解析】</b><AnalysisText :text="q.analysis" /></div>
           <p v-if="q.answerNote" class="ai-note">⚠ {{ q.answerNote }}</p>
+        </div>
+        <div v-if="showOriginal && agent?.original" class="orig">
+          <div class="orig-head">
+            <b>识别原文（精修前）</b>
+            <button class="btn-link is-primary" :disabled="busy" @click="$emit('restore')">恢复为原文</button>
+          </div>
+          <p v-if="agent.original.stem"><MathText :text="agent.original.stem" /></p>
+          <p v-if="agent.original.options.length"><span v-for="(o, i) in agent.original.options" :key="i" class="orig-opt"><b>{{ optionLabel(layout, i) }}</b><MathText :text="o" /></span></p>
+          <p>【答案】<MathText :text="agent.original.answer || '无'" /></p>
+          <p v-if="agent.original.analysis">【解析】<MathText :text="agent.original.analysis" /></p>
         </div>
         <div class="kps">
           <span class="kps-label">知识点</span>
@@ -121,7 +140,6 @@ watch(() => props.q.answerSource, (src, prev) => {
 .small { font-size: 12px; }
 .muted-2 { color: var(--c-text-3); }
 .pq { overflow: hidden; transition: opacity .15s; }
-.pq.low { border-color: var(--c-danger-line); }
 .pq.busy { opacity: .6; }
 .pq-body { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 14px; }
 .check {
@@ -133,7 +151,14 @@ watch(() => props.q.answerSource, (src, prev) => {
 .pq-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
 .pq-no { font-weight: 700; color: var(--c-ink); font-size: 13px; }
 .type-btn { border: 1px dashed var(--c-primary-line); color: var(--c-primary-dark); background: var(--c-primary-soft); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
-.low-tag { color: var(--c-danger); background: var(--c-danger-soft); border-radius: 4px; padding: 1px 6px; }
+.agent-tag { color: var(--c-text-2); background: var(--c-paper); border: none; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+.agent-tag.ok { color: var(--c-success); background: var(--c-success-soft); }
+.agent-tag:hover { text-decoration: underline; }
+.orig { border: 1px dashed var(--c-border-strong); border-radius: var(--r-md); padding: 10px 12px; font-size: 13px; line-height: 1.75; color: var(--c-text-2); }
+.orig p { margin: 4px 0 0; }
+.orig-head { display: flex; justify-content: space-between; align-items: center; }
+.orig-head .btn-link { font-size: 12px; }
+.orig-opt { margin-right: 16px; }
 .dup-tag { color: var(--c-warn); background: var(--c-warn-soft); border: none; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
 .dup-tag:hover { background: var(--c-warn-hover); }
 .saved-tag { color: var(--c-success); background: var(--c-success-soft); border-radius: 4px; padding: 1px 6px; }

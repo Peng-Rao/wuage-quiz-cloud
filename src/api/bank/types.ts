@@ -1,7 +1,7 @@
 /**
  * 校本题库选题与试卷库接口契约，与后端 server/app/schemas.py 对应。
  */
-import type { AnswerTask, DraftQuestionPatch, KnowledgePointRef, PaperMeta, QuestionSource, QuestionType } from '../parse/types'
+import type { AgentInfo, AnswerTask, DraftQuestionPatch, KnowledgePointRef, PaperMeta, QuestionSource, QuestionType } from '../parse/types'
 
 /** 已入库的题目 */
 export interface BankQuestion {
@@ -22,6 +22,11 @@ export interface BankQuestion {
   answerSource: 'paper' | 'ai' | 'manual' | null
   /** AI 生成答案的提示，如「题目含图，AI 未看到图片，答案可能不准确」 */
   answerNote?: string | null
+  analysisSource?: 'paper' | 'ai' | 'manual' | null
+  /** 最近一次由 Agent 修改的记录（解析时精修或每日巡检） */
+  agent?: AgentInfo | null
+  /** 最近一次巡检的时间 */
+  auditedAt?: string | null
   knowledgePoints: KnowledgePointRef[]
   /** 难度系数 0–1，越高越难 */
   coef: number
@@ -244,6 +249,22 @@ export interface ComposeSessionDetail {
   updatedAt: string
 }
 
+/** 题库巡检：每天在大模型空闲时段抽查并修正一部分题 */
+export interface AuditStatus {
+  enabled: boolean
+  /** 每日题数 */
+  daily: number
+  /** 空闲时段（北京时间，时） */
+  startHour: number
+  endHour: number
+  /** 最近一次巡检，尚未运行过时为 null */
+  lastAt: string | null
+  scanned: number
+  fixed: number
+  flagged: number
+  failed: number
+}
+
 export interface BankApi {
   listQuestions(query: BankQuery): Promise<Page<BankQuestion>>
   /** 选题「更多」筛选的可选值 */
@@ -258,6 +279,10 @@ export interface BankApi {
   getPaper(paperId: string): Promise<PaperDetail>
   /** 修改已入库的题（仅管理员），同步到原卷草稿题；审核与归属不变 */
   updateQuestion(questionId: string, patch: DraftQuestionPatch): Promise<BankQuestion>
+  /** 撤销 Agent 对本题的最近一次修改（仅管理员），之后巡检不再改动本题 */
+  restoreQuestion(questionId: string): Promise<BankQuestion>
+  /** 题库巡检的设置与最近一次结果（仅管理员、组长） */
+  auditStatus(): Promise<AuditStatus>
   /** 修改试卷属性（仅管理员），同步到原卷解析结果与本卷已入库的题；改了学科的题需重新审核 */
   updatePaperMeta(paperId: string, meta: PaperMeta): Promise<PaperDetail>
   /** 移出试卷库：删除该卷已入库的题，原卷草稿题恢复为未保存，可在试卷解析中重新保存 */

@@ -109,14 +109,31 @@ class Settings(BaseSettings):
     redis_prefix: str = "fg-quiz"
     run_worker: bool = False
 
-    # 自动入库：解析完成后，确定的题直接存入校本题库，只有不确定的题留给人工审核。
-    # 不确定：置信度低于 AUTO_COMMIT_MIN_CONFIDENCE、题干为空、公式未识别、缺少答案（AUTO_COMMIT_REQUIRE_ANSWER）、
-    # AI 答案待确认、疑似重复、规则拆题未经大模型核对，或整份试卷已在试卷库中。入库后分配给教师的审核（/api/bank/review）不变
+    # 自动入库：解析完成后直接存入校本题库，只有不能直接使用的题留给人工处理：
+    # 题目不完整、题干为空、公式未识别、缺少答案（AUTO_COMMIT_REQUIRE_ANSWER）、疑似重复、规则拆题未经大模型核对，或整份试卷已在试卷库中。入库后分配给教师的审核（/api/bank/review）不变
     auto_commit: bool = True
-    auto_commit_min_confidence: float = 0.8
     auto_commit_require_answer: bool = True
     # 规则拆题（未配置大模型，或大模型不可用、额度用完时降级）的试卷也自动入库；默认留给人工审核
     auto_commit_rule_only: bool = False
+
+    # Agent 精修（需要大模型）：拆题有疑点时由审卷 Agent 复核；之后每道题由一个 Agent 排版、核对或给出答案、写讲解，
+    # 关闭后只做规则 + 大模型拆题
+    agent_enabled: bool = True
+    # 同时精修的题数，以及每道题最多几步（每步一次大模型调用）
+    agent_concurrency: int = Field(10, ge=1, le=32)
+    # 单题用时上限（秒）：超过后要求 Agent 立即提交，避免个别难题拖慢整份试卷
+    agent_time_limit: float = Field(150, gt=0)
+    agent_max_steps: int = Field(8, ge=2, le=30)
+    # AI 给出的答案再独立作答一次，两次一致才算可靠；关闭后 AI 答案一律带「未经复核」提示
+    agent_verify: bool = True
+
+    # 题库巡检（需要大模型）：每天在空闲时段抽查一部分已入库的题，由 Agent 复查并修正排版、答案与讲解。
+    # 先查答案有疑问、识别可靠程度低的题，再查从未巡检的；每题至少间隔 AUDIT_INTERVAL_DAYS 天。AUDIT_DAILY_QUESTIONS=0 关闭
+    audit_daily_questions: int = Field(60, ge=0, le=5000)
+    audit_interval_days: int = Field(90, ge=1)
+    # 空闲时段（北京时间，时），可以跨零点，如 22–6；模型按峰谷计价时还会避开高峰时段，到时未查完的留到第二天
+    audit_start_hour: int = Field(0, ge=0, le=23)
+    audit_end_hour: int = Field(7, ge=0, le=24)
 
     # AI 生成答案时同时进行的请求数
     answer_concurrency: int = 3

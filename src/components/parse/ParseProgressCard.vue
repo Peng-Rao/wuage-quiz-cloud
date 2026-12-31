@@ -31,7 +31,7 @@ const rows = computed(() => {
   }
   const stages = (props.job?.stages ?? []).map(s => ({
     key: s.stage, label: STAGE_LABELS[s.stage], status: s.status,
-    note: s.status === 'done' ? s.note ?? '' : s.status === 'running' ? '进行中…' : s.status === 'skipped' ? '已跳过' : '',
+    note: s.status === 'done' ? s.note ?? '' : s.status === 'running' ? s.note || '进行中…' : s.status === 'skipped' ? '已跳过' : '',
   }))
   return [upload, ...stages]
 })

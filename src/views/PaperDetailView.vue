@@ -80,6 +80,13 @@ function openEdit(q: BankQuestion, no: number) {
   editing.value = { q, no }
   editOpen.value = true
 }
+async function restore(q: BankQuestion) {
+  try {
+    onEdited(await bankApi.restoreQuestion(q.id))
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
 function onEdited(q: BankQuestion) {
   // 题型、分值可能变化，重新加载以更新题型统计与总分
   if (paper.value) paper.value = { ...paper.value, questions: paper.value.questions.map((x) => (x.id === q.id ? q : x)) }
@@ -275,7 +282,7 @@ function replaceAndGo() {
           v-for="(q, i) in qs" :key="q.id" class="anim-rise" :style="{ '--i': i }" :q="q" :no="q.source?.no ?? i + 1" in-paper
           :show-answer="showAns(q.id)" :in-basket="basket.has(q.id)"
           @toggle-answer="ansOpen[q.id] = !showAns(q.id)" @toggle-basket="basket.toggle(fromBank(q))"
-          :can-edit="auth.isAdmin" @edit="openEdit(q, q.source?.no ?? i + 1)"
+          :can-edit="auth.isAdmin" @restore="restore(q)" @edit="openEdit(q, q.source?.no ?? i + 1)"
         />
       </div>
     </template>

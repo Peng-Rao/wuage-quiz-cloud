@@ -146,6 +146,7 @@ export const httpParseApi: ParseApi = {
   updateMeta: (jobId, meta) => request<PaperMeta>('PUT', `/api/parse-jobs/${jobId}/meta`, meta),
   listQuestions: jobId => request<DraftQuestion[]>('GET', `/api/parse-jobs/${jobId}/questions`),
   updateQuestion: (id, patch) => request<DraftQuestion>('PATCH', `/api/draft-questions/${id}`, patch),
+  restoreQuestion: id => request<DraftQuestion>('POST', `/api/draft-questions/${id}/restore`),
   mergeWithPrevious: id => request<DraftQuestion[]>('POST', `/api/draft-questions/${id}/merge-previous`),
   splitSubQuestions: id => request<DraftQuestion[]>('POST', `/api/draft-questions/${id}/split`),
   getSource: id => request<SourceImage[]>('GET', `/api/draft-questions/${id}/source`),

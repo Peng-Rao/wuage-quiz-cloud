@@ -102,7 +102,9 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 | `DATA_DIR` | 本地存储的数据目录，默认 `server/data`（镜像内为 `/data`） |
 | `STORAGE_BACKEND` | 文件存储：`local`（默认）、`cos`、`oss`，对应配置见 `.env.example` 与[部署指南](../docs/deployment.md#对象存储腾讯云-cos--阿里云-oss) |
 | `VISION_MODEL` | 看图模型，AI 生成答案时含配图的题改用该模型，见[部署指南](../docs/deployment.md#大模型看图) |
-| `AUTO_COMMIT` | 解析完成后自动入库确定的题，默认 true；阈值等见 `.env.example` |
+| `AUTO_COMMIT` | 解析完成后自动入库可以使用的题，默认 true；其他条件见 `.env.example` |
+| `AGENT_ENABLED` | Agent 复核拆题并逐题精修（排版、核对答案、讲解），默认 true；并发、步数、单题时限见 `.env.example` |
+| `AUDIT_DAILY_QUESTIONS` | 题库巡检每天抽查的题数，默认 60，0 为关闭；时段为 `AUDIT_START_HOUR`–`AUDIT_END_HOUR`（北京时间，默认 0–7） |
 
 ## 流水线
 
@@ -110,7 +112,8 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 上传（/api/uploads → PUT /api/files/…）→ 创建任务 → 进程内队列
   ocr        文件归一化（多张图片合成 PDF）→ 解析引擎链 → IR（parse_block）+ 页面图
   classify   标题规则 + 大模型 → 学段 / 学科 / 年级 / 类型 / 地区 / 学年 / 教材
-  segment    规则切分 + 大模型分组（只返回单元 id）→ 草稿题（draft_question）
+  segment    规则切分 + 大模型分组（只返回单元 id）→ 有疑点时审卷 Agent 复核 → 草稿题（draft_question）
+  agent      题目 Agent 逐题精修：整理排版、核对答案、编写讲解；未配置大模型或规则拆题时跳过
   knowledge  按知识树标注知识点（每题 1–3 个），同一次调用评估难度；未配置大模型时跳过，核对页可补标
   difficulty 难度系数 0–1，越高越难：0.7 × 大模型评估 + 0.3 × 按题位的基线，可校准
   dedupe     与校本题库查重（字面相似度，可叠加向量语义相似度），标记疑似重复
@@ -122,7 +125,12 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 | `app/pipeline/parsers/lite.py` | PyMuPDF 读取文字层，按行输出；按字号与基线识别上下标（O₂、x²），x^2、a_n、√(…) 转为上下标或 LaTeX；分式等二维公式仍为文字，扫描件、Word 不可用 |
 | `app/pipeline/parsers/router.py` | 引擎链与降级 |
 | `app/pipeline/docx_pdf.py` | 本地解析的 Word 用 LibreOffice 转 PDF 生成原图页面，按文字在 PDF 中定位各版面单元的页码与区域（图片取前后文字之间的 PDF 图片，公式等沿用相邻单元）；未安装 LibreOffice 或转换失败时没有原图，不影响解析 |
-| `app/pipeline/segment.py` | 大题标题 / 题号 / 选项 / 分值 / 卷末答案的规则切分；大模型分组校验与置信度 |
+| `app/pipeline/segment.py` | 大题标题 / 题号 / 选项 / 分值 / 卷末答案的规则切分；大模型分组校验 |
+| `app/pipeline/agent.py` | Agent 循环：工具调用、提交校验与退回、步数与时间上限 |
+| `app/pipeline/structure_agent.py` | 审卷 Agent：拆题有疑点时查看原文与原卷页面，调整单元归属 |
+| `app/pipeline/question_agent.py` | 题目 Agent：排版、作答与独立复核、讲解；工具为查看原文、查看原卷、计算 |
+| `app/pipeline/typeset.py` | 排版校验：内容是否与原文一致、LaTeX 能否正确显示 |
+| `app/audit.py` | 题库巡检：每天空闲时段抽查并修正已入库的题 |
 | `app/pipeline/classify.py` | 试卷分类 |
 | `app/pipeline/llm.py` | OpenAI 兼容 `/chat/completions` 客户端（JSON 输出） |
 | `app/worker.py` | 任务队列：未配置 Redis 时为进程内队列；配置后为 Redis Streams 消费组（去重、续约、失联接手、启动时补排），`python -m app.worker` 启动独立 Worker |
@@ -181,10 +189,20 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 （HTTP 4xx，如额度用完、限流）不计费，用量记 0。费用在调用时按当时的单价计算并写入；当时还没有单价的调用，在下次抓取单价后自动补算
 （也可 `uv run python -m app.pricing --backfill`）。单价请以厂商官网为准；没有单价的调用只统计 tokens 与页数。
 
-### 置信度
+### 自动入库与题库巡检
 
-从 0.95 起按规则扣分：题号不连续、单选题选项数不是 4、选择题无选项、题干过短、分值为默认值、未识别到答案、含乱码。
-启用大模型时，与规则切分一致 +0.03，不一致 −0.25。低于 0.8 进入「待核对」。
+题目不完整、题干为空、公式未识别、缺少答案、疑似重复的题留作草稿，规则拆题的试卷整卷留作草稿，其余自动入库，没有逐题审阅。
+答案存疑的题带提示（`answer_note`）入库，由巡检优先复查。
+
+巡检（`app/audit.py`）每天一次，由网页服务排队、Worker 执行：
+
+- 时段：`AUDIT_START_HOUR`–`AUDIT_END_HOUR` 内，且不在计费模型的高峰时段（取自 `model_price`）；到时未查完的留到第二天。
+- 顺序：答案有疑问的 → 从未巡检的（识别可靠程度低的在前）→ 最久未巡检的；每题至少间隔 `AUDIT_INTERVAL_DAYS` 天。
+- 修正：AI 答案只有两次独立作答一致时才替换；原卷答案不替换；老师审核或修改过的题只整理排版。改动前的内容可由管理员恢复，恢复后不再巡检。
+
+```bash
+uv run python -m app.audit --limit 5 --now   # 立即巡检 5 道，不受时段限制
+```
 
 ## 测试
 

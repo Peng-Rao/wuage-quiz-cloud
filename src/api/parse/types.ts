@@ -14,14 +14,11 @@ export type QuestionType = (typeof QUESTION_TYPES)[number]
 export type ParserName = 'mineru_cloud' | 'mineru_local' | 'lite'
 
 /** 流水线阶段，顺序即执行顺序 */
-export const PARSE_STAGES = ['ocr', 'classify', 'segment', 'knowledge', 'difficulty', 'dedupe'] as const
+export const PARSE_STAGES = ['ocr', 'classify', 'segment', 'agent', 'knowledge', 'difficulty', 'dedupe'] as const
 export type ParseStage = (typeof PARSE_STAGES)[number]
 
 export type JobStatus = 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 export type StageStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed'
-
-/** 置信度低于该值的题进入「待核对」 */
-export const REVIEW_CONFIDENCE = 0.8
 
 // ---------- 上传与任务 ----------
 
@@ -34,6 +31,8 @@ export interface ParseOptions {
   dedupe: boolean
   /** 自动标注知识点；关闭时跳过 knowledge 阶段 */
   knowledge: boolean
+  /** Agent 逐题精修：整理排版、核对答案、补充讲解；关闭时跳过 agent 阶段 */
+  agent: boolean
 }
 
 export interface StageState {
@@ -156,7 +155,6 @@ export interface ParseJob {
   stages: StageState[]
   meta: PaperMeta | null
   questionCount: number
-  reviewCount: number
   /** 已保存到校本题库的题数 */
   savedCount: number
   error?: string
@@ -186,7 +184,6 @@ export interface JobListItem {
   /** 进行中的阶段 */
   currentStage: ParseStage | null
   questionCount: number
-  reviewCount: number
   savedCount: number
   /** 只有参考答案的文件：识别到答案的题数 */
   sheetCount?: number | null
@@ -405,6 +402,16 @@ export interface KnowledgePointRef {
   inTree?: boolean
 }
 
+/** Agent 对一道题的精修（或题库巡检的修正） */
+export interface AgentInfo {
+  /** 改动的部分：排版 / 题型 / 答案 / 讲解 */
+  changes: string[]
+  /** 答案经过核对：与原卷答案一致，或两次独立作答一致 */
+  verified: boolean
+  /** 改动前的内容；为 null 时没有可恢复的内容 */
+  original: { stem: string; options: string[]; answer: string | null; analysis: string | null } | null
+}
+
 export interface DraftQuestion {
   id: string
   jobId: string
@@ -431,8 +438,10 @@ export interface DraftQuestion {
   coef: number
   /** baseline 按题位估算 / ai 大模型评估 / manual 老师调整 */
   difficultySource?: 'baseline' | 'ai' | 'manual' | null
-  /** 识别置信度 0–1 */
-  confidence: number
+  /** 讲解来源，同 answerSource */
+  analysisSource?: 'paper' | 'ai' | 'manual' | null
+  /** Agent 精修记录；未精修或老师修改后为 null */
+  agent?: AgentInfo | null
   /** 组成本题的 IR Block，用于合并 / 拆分与原图回溯 */
   blockIds: string[]
   regions: SourceRegion[]
@@ -509,7 +518,6 @@ export interface RecentUpload {
   jobId: string
   fileName: string
   questionCount: number
-  reviewCount: number
   savedCount: number
   createdAt: string
 }
@@ -531,6 +539,8 @@ export interface ParseApi {
   updateMeta(jobId: string, meta: PaperMeta): Promise<PaperMeta>
   listQuestions(jobId: string): Promise<DraftQuestion[]>
   updateQuestion(questionId: string, patch: DraftQuestionPatch): Promise<DraftQuestion>
+  /** 撤销 Agent 精修，恢复识别出的原内容 */
+  restoreQuestion(questionId: string): Promise<DraftQuestion>
   /** 与上一题合并，返回重排后的完整题目列表 */
   mergeWithPrevious(questionId: string): Promise<DraftQuestion[]>
   /** 按小问拆分，返回重排后的完整题目列表 */
