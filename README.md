@@ -52,7 +52,7 @@ The system handles each of these explicitly.
 
 ### 1 · Upload → AI parsing → review
 
-Drag in a PDF, a `.docx` or several phone photos. A live progress card (server-sent events) follows each stage. The review screen shows every parsed question with its type, score, answer, knowledge points, difficulty and a confidence flag. Teachers can merge, split or edit questions, and can open **the original page with the question's region highlighted** next to the parsed text.
+Drag in a PDF, a `.docx` or several phone photos. A live progress card (server-sent events) follows each stage. The review screen shows every parsed question with its type, score, answer, knowledge points, difficulty and what the agent changed or verified (the original can be restored). Teachers can merge, split or edit questions, and can open **the original page with the question's region highlighted** next to the parsed text.
 
 | Parse review | Original page with highlighted region |
 |---|---|
@@ -120,12 +120,14 @@ flowchart LR
 flowchart LR
     A[Upload] --> B["ocr<br/>parser chain:<br/>native DOCX → MinerU → PyMuPDF lite"]
     B --> C["classify<br/>title rules + LLM:<br/>stage, subject, grade, type, region, year"]
-    C --> D["segment<br/>rule segmentation ⨯ LLM grouping<br/>→ cross-checked confidence"]
-    D --> E["knowledge + difficulty<br/>one LLM call per batch,<br/>constrained to the knowledge tree"]
+    C --> D["segment<br/>rule segmentation ⨯ LLM grouping<br/>→ structure agent re-checks doubts"]
+    D --> AG["agent<br/>per-question: typeset,<br/>verify answer, explain"]
+    AG --> E["knowledge + difficulty<br/>one LLM call per batch,<br/>constrained to the knowledge tree"]
     E --> F["dedupe<br/>lexical + vector similarity"]
-    F --> G{confident?}
+    F --> G{usable as is?}
     G -- yes --> H[(Auto-commit to bank)]
-    G -- no --> I[Teacher review queue]
+    G -- incomplete, no answer, duplicate --> I[Teacher]
+    H --> J["daily audit<br/>off-peak sampling + self-correction"] --> H
 ```
 
 ---
@@ -138,9 +140,11 @@ These are the design choices I would point to in this project.
 
 During segmentation the model never retypes a question. It receives numbered **layout units** and returns only **groups of unit IDs** plus type and score. Question text is always rebuilt from the original parser output, so the model cannot change a formula or invent an option. The output is validated against the known IDs and repaired where possible. If the model drops most of the content, the run falls back to rule-based results. ([`segment.py`](server/app/pipeline/segment.py))
 
-### 2. Two independent signals produce a confidence score
+### 2. Agents refine questions but cannot change their content
 
-A hand-built rule segmenter (section headers, question numbers, options, scores, answer keys at the end) runs in parallel with the LLM. When they **agree**, confidence goes up. When they **disagree**, or the model's output needed repair, the question is flagged for review with a readable reason ("rules and LLM split differently"). Only confident questions with an answer and no duplicate are **auto-committed**; everything else goes to a teacher. ([`auto_commit.py`](server/app/auto_commit.py))
+When the rule segmenter and the LLM grouping disagree, numbering has gaps or a choice question lacks options, a **structure agent** reads the source units and page images and reassigns units. A **question agent** then handles each question: it typesets formulas as LaTeX, puts sub-questions on their own lines, solves the problem and writes an explanation (idea, steps, common mistakes). It can look at the original page and use a calculator. Submissions pass a programmatic check, and any difference in numbers, operators or wording is sent back. Without a printed answer, a second blind solution has to agree. Printed answers are never replaced; a disagreement only adds a note. The text before refinement is kept and can be restored. ([`question_agent.py`](server/app/pipeline/question_agent.py), [`structure_agent.py`](server/app/pipeline/structure_agent.py), [`typeset.py`](server/app/pipeline/typeset.py))
+
+Usable questions are committed automatically, with no per-question confidence review. A **daily audit** maintains the bank instead: in the LLM's off-peak hours it samples questions, doubtful answers first, and lets the agent re-check and fix them. Questions a teacher reviewed or edited only get layout fixes. ([`audit.py`](server/app/audit.py))
 
 ### 3. Constrained generation for knowledge tagging
 

@@ -8,7 +8,6 @@
 - JSON，字段 camelCase；时间为 ISO 8601。
 - 失败时返回非 2xx，响应体 `{ "message": "给用户看的中文错误" }`。
 - `bbox` 为相对页面宽高归一化的 `[x0, y0, x1, y1]`（0–1），与 MinerU `content_list.json` 换算后一致。
-- `confidence` 为 0–1，低于 `0.8` 的题进入「待核对」。
 - `coef` 为难度系数 0–1，越高越难，1 为最难（约等于 1 − 预估得分率）：≤ 0.3 容易，≤ 0.6 适中，其余较难。
 
 ## 流程
@@ -94,13 +93,14 @@ POST /api/parse-jobs/{id}/commit    → 入校本题库
 
 ### ParseJob.stages
 
-固定 5 个阶段，顺序即执行顺序；`options.knowledge=false` 时 `knowledge` 为 `skipped`。
+固定 7 个阶段，顺序即执行顺序；`options.knowledge=false` 时 `knowledge` 为 `skipped`，`options.agent=false` 时 `agent` 为 `skipped`。
 
 | stage | 含义 | 完成后 note 示例 |
 |---|---|---|
 | `ocr` | 版面识别与文字提取（MinerU / 本地引擎） | `识别 4 页` |
 | `classify` | 学段 / 学科 / 类型分类，完成后写入 `meta` | `高中 · 数学 · 期中` |
 | `segment` | 题目切分、题型判断、答案关联 | `9 道题` |
+| `agent` | Agent 逐题精修：排版、核对答案、讲解；运行中 note 为进度，如 `12 / 31 题`。未启用大模型或规则拆题时为 `skipped` | `精修 31 题 · 排版 12 · 补充讲解 31 · 核对答案 29` |
 | `knowledge` | 知识点标注（大模型，每题 1–3 个）；未启用大模型或关闭选项时为 `skipped` | `11 个知识点` |
 | `difficulty` | 难度评估；P1 为基线估计 | `基线估计（越高越难）` |
 | `dedupe` | 与校本题库查重；`options.dedupe=false` 时为 `skipped` | `2 道疑似重复` / `未发现重复` |
@@ -115,10 +115,23 @@ POST /api/parse-jobs/{id}/commit    → 入校本题库
 题目内配图（几何图、函数图像、表格截图）的访问地址数组，按原卷顺序；没有配图时为空数组。
 题干、选项、答案中的公式以 `$...$`（行内）/ `$$...$$`（独立）包裹的 LaTeX 表示，前端用 KaTeX 渲染。
 
+### DraftQuestion.agent
+
+Agent 精修（或巡检修正）的记录，未精修时为 null：`{ changes, verified, original }`。`changes` 为改动的部分（排版 / 题型 / 答案 / 讲解）；
+`verified` 表示答案与原卷答案一致或两次独立作答一致；`original` 为改动前的题干、选项、答案与解析。
+`analysisSource` 为讲解来源（`paper / ai / manual`）。讲解以【分析】【详解】【易错】分段。
+
+### 题库巡检
+
+`GET /api/bank/audit`（管理员、组长）返回设置与最近一次结果：
+`{ enabled, daily, startHour, endHour, lastAt, scanned, fixed, flagged, failed }`。
+
 ### 草稿题编辑语义
 
-- `PATCH` 修改 `stem / options / answer / type` 视为人工核对，后端将 `confidence` 置为 `1`。
-- `merge-previous`：与上一题合并，`blockIds`、`regions` 拼接，分值相加，知识点取并集，难度按分值加权，置信度取较低者；第 1 题调用返回 400。
+- `PATCH` 修改 `type / stem / options / answer / analysis` 后以老师的内容为准：`agent` 置空，每日巡检不再改动题目内容。
+- `POST /api/draft-questions/{id}/restore`：撤销 Agent 精修，恢复识别原文；没有可恢复的内容时返回 400。
+  已入库的题为 `POST /api/bank/questions/{id}/restore`（仅管理员），恢复后不再巡检。
+- `merge-previous`：与上一题合并，`blockIds`、`regions` 拼接，分值相加，知识点取并集，难度按分值加权；第 1 题调用返回 400。
 - `split`：按「（1）/(1)/⑴」小问标记拆分，公共题干复制到每个小问，分值均分（余数给最后一问）；无标记时返回 400。
 - 合并 / 拆分会产生新的题目 id，前端以返回的完整列表为准。
 - `commit` 只把选中题目标记为 `saved`，可多次调用。

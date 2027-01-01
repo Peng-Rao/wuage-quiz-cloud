@@ -1,7 +1,7 @@
 import { query, request } from '../request'
 import type { AnswerTask } from '../parse/types'
 import type {
-  BankApi, BankQuestion, ComposeModels, ComposeResult, ComposeSessionDetail, ComposeSessionItem, Page, PaperDetail, PaperPage, QuestionFacets, TextbookVersion,
+  AuditStatus, BankApi, BankQuestion, ComposeModels, ComposeResult, ComposeSessionDetail, ComposeSessionItem, Page, PaperDetail, PaperPage, QuestionFacets, TextbookVersion,
 } from './types'
 
 export const httpBankApi: BankApi = {
@@ -20,6 +20,8 @@ export const httpBankApi: BankApi = {
   })}`),
   getPaper: (id) => request<PaperDetail>('GET', `/api/papers/${encodeURIComponent(id)}`),
   updateQuestion: (id, patch) => request<BankQuestion>('PATCH', `/api/bank/questions/${encodeURIComponent(id)}`, patch),
+  restoreQuestion: (id) => request<BankQuestion>('POST', `/api/bank/questions/${encodeURIComponent(id)}/restore`),
+  auditStatus: () => request<AuditStatus>('GET', '/api/bank/audit'),
   updatePaperMeta: (id, meta) => request<PaperDetail>('PUT', `/api/papers/${encodeURIComponent(id)}/meta`, meta),
   removePaper: (id) => request<void>('DELETE', `/api/papers/${encodeURIComponent(id)}`),
   generateAnswers: (id, questionIds) =>

@@ -3,6 +3,7 @@ import LazyImg from '@/components/LazyImg.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { BasketQuestion } from '@/stores/basket'
 import { useBasketStore } from '@/stores/basket'
+import AnalysisText from './AnalysisText.vue'
 import MathText from '@/components/MathText.vue'
 import EditableText from '@/components/EditableText.vue'
 import { noSep, optionCols, optionLabel, useTextLayout } from '@/utils/subject'
@@ -88,7 +89,7 @@ onBeforeUnmount(() => optObs.disconnect())
       </div>
     </div>
     <div v-if="showAns" class="answer">
-      【答案】<MathText :text="block.q.answer || '略'" /><template v-if="block.q.analysis">　【解析】<MathText :text="block.q.analysis" /></template>
+      【答案】<MathText :text="block.q.answer || '略'" /><template v-if="block.q.analysis">　【解析】<AnalysisText :text="block.q.analysis" /></template>
     </div>
   </div>
 

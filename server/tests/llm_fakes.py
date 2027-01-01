@@ -27,15 +27,33 @@ def completion(content: str, usage: dict[str, Any] | None = None, model: str = "
     return httpx.Response(200, json=body)
 
 
-def sse(content: str, usage: dict[str, Any] | None = None, model: str = "m") -> httpx.Response:
-    """流式响应：内容分两块发送，最后一块带用量。"""
+def tool_call(name: str, args: dict[str, Any] | str, usage: dict[str, Any] | None = None) -> httpx.Response:
+    """调用一个工具的响应；args 为字符串时原样作为参数（模拟不合法的 JSON）。"""
+    raw = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+    call = {"id": f"call_{name}", "type": "function", "function": {"name": name, "arguments": raw}}
+    return httpx.Response(200, json={
+        "id": "c1", "object": "chat.completion", "created": 0, "model": "m", "usage": usage,
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": None, "tool_calls": [call]},
+                     "finish_reason": "tool_calls"}]})
+
+
+def sse(content: str, usage: dict[str, Any] | None = None, model: str = "m",
+        tool_calls: list[dict[str, Any]] | None = None) -> httpx.Response:
+    """流式响应：内容分两块发送，最后一块带用量；工具调用的参数同样分两块。"""
     def chunk(delta: dict[str, Any], finish: str | None = None, **extra: Any) -> str:
         data = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": model,
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **extra}
         return "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
 
     half = len(content) // 2
-    body = chunk({"role": "assistant", "content": content[:half]}) + chunk({"content": content[half:]}, "stop")
+    body = chunk({"role": "assistant", "content": content[:half]})
+    for i, c in enumerate(tool_calls or []):
+        args = c["function"]["arguments"]
+        cut = len(args) // 2
+        body += chunk({"tool_calls": [{"index": i, "id": c["id"], "type": "function", "function": {
+            "name": c["function"]["name"], "arguments": args[:cut]}}]})
+        body += chunk({"tool_calls": [{"index": i, "function": {"arguments": args[cut:]}}]})
+    body += chunk({"content": content[half:]}, "tool_calls" if tool_calls else "stop")
     if usage is not None:
         body += "data: " + json.dumps({"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": model,
                                        "choices": [], "usage": usage}) + "\n\n"
@@ -46,10 +64,12 @@ def sse(content: str, usage: dict[str, Any] | None = None, model: str = "m") -> 
 def _as_sse(resp: httpx.Response) -> httpx.Response:
     try:
         payload = json.loads(resp.content)
-        content = payload["choices"][0]["message"]["content"]
+        message = payload["choices"][0]["message"]
+        content = message["content"]
     except (ValueError, KeyError, IndexError, TypeError):
         return resp
-    return sse(content or "", payload.get("usage"), payload.get("model", "m"))
+    return sse(content or "", payload.get("usage"), payload.get("model", "m"),
+               message.get("tool_calls"))
 
 
 def mock_llm(monkeypatch, handler: Handler) -> None:  # noqa: ANN001

@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
-from .db import BankQuestion, DraftQuestion, KnowledgeNode, KnowledgeTree, ParseJob
+from .db import BankQuestion, DraftQuestion, KnowledgeNode, KnowledgeTree, ParseJob, utcnow
 from .chapters import book as chapter_book, chapter_node, kps_match
 from .knowledge_tree import PATH_SEP
 from .pipeline.classify import clean_school, rule_school
@@ -267,10 +267,11 @@ def bank_out(b: BankQuestion) -> BankQuestionOut:
         owner_id=b.owner_id, reviewed_by=b.reviewed_by, reviewed_at=b.reviewed_at,
         id=b.id, type=b.type, score=b.score, stem=b.stem, material=b.material, options=b.options or [],
         answer=b.answer, analysis=b.analysis,
-        answer_source=b.answer_source, answer_note=b.answer_note, knowledge_points=b.knowledge_points or [], coef=b.coef,
+        answer_source=b.answer_source, analysis_source=b.analysis_source, answer_note=b.answer_note,
+        knowledge_points=b.knowledge_points or [], coef=b.coef,
         images=[store.public_url(k) for k in b.images or []],
         source=question_source(b.meta, b.source_file_name, b.source_no, b.source_page),
-        paper_id=b.source_job_id, created_at=b.created_at,
+        paper_id=b.source_job_id, agent=b.agent, audited_at=b.audited_at, created_at=b.created_at,
     )
 
 
@@ -563,6 +564,9 @@ def commit_questions(s: Session, job: ParseJob, qs: list[DraftQuestion], owner_i
         b.owner_id = b.owner_id or owner_id
         b.reviewed_at, b.reviewed_by = None, None
         b.answer_source, b.answer_note = q.answer_source, q.answer_note
+        b.analysis_source, b.agent = q.analysis_source, q.agent
+        # 刚由 Agent 核对过、没有疑问的题不必马上巡检
+        b.audited_at = utcnow() if (q.agent or {}).get("verified") else None
         b.embedding, b.embedding_model = q.embedding, q.embedding_model
         b.source_file_name, b.source_no, b.source_page = job.file_name, q.no, q.page
         b.images, b.meta = q.images, job.meta
@@ -573,11 +577,9 @@ def commit_questions(s: Session, job: ParseJob, qs: list[DraftQuestion], owner_i
     return CommitResult(saved_count=len(qs), saved_ids=[q.id for q in qs], skipped=skipped)
 
 
-def review_reasons(q: DraftQuestion, min_confidence: float, require_answer: bool) -> list[str]:
-    """需要人工审核的原因；为空表示可自动入库。"""
+def review_reasons(q: DraftQuestion, require_answer: bool) -> list[str]:
+    """不能自动入库的原因；为空表示可自动入库。只看题目本身能否使用：答案存疑等带着提示入库，由每日巡检复查修正。"""
     reasons = []
-    if q.confidence < min_confidence:
-        reasons.append("置信度低")
     # 完形填空等题只有材料和选项，题干为空
     if not (q.stem or "").strip() and not (q.material or "").strip():
         reasons.append("题干为空")
@@ -586,8 +588,8 @@ def review_reasons(q: DraftQuestion, min_confidence: float, require_answer: bool
         reasons.append("公式未识别")
     if require_answer and not (q.answer or "").strip():
         reasons.append("缺少答案")
-    if q.answer_note:
-        reasons.append("答案待确认")
+    if (q.agent or {}).get("complete") is False:
+        reasons.append("题目不完整")
     if q.duplicate_of:
         reasons.append("疑似重复")
     return reasons
@@ -606,13 +608,12 @@ class AutoCommitResult:
             return "整份试卷已在试卷库中，未自动入库"
         s = f"自动入库 {self.saved} 道"
         if self.pending_count:
-            s += f"，{self.pending_count} 道待人工审核（" + "、".join(f"{k} {v}" for k, v in self.pending.most_common()) + "）"
+            s += f"，{self.pending_count} 道待人工处理（" + "、".join(f"{k} {v}" for k, v in self.pending.most_common()) + "）"
         return s
 
 
-def auto_commit(s: Session, job: ParseJob, min_confidence: float, require_answer: bool,
-                rule_only_ok: bool = False) -> AutoCommitResult:
-    """解析完成后：确定的题直接入库，不确定的留作草稿由人工审核。调用方负责提交事务。"""
+def auto_commit(s: Session, job: ParseJob, require_answer: bool, rule_only_ok: bool = False) -> AutoCommitResult:
+    """解析完成后：可以使用的题直接入库，不完整、缺答案、重复的留作草稿由人工处理。调用方负责提交事务。"""
     res = AutoCommitResult()
     ready = []
     # 拆题未经大模型核对（大模型不可用、额度用完等降级为规则拆题）：整卷留给人工审核
@@ -620,7 +621,7 @@ def auto_commit(s: Session, job: ParseJob, min_confidence: float, require_answer
     rule_only = "（规则）" in seg_note and not rule_only_ok
     for q in s.scalars(select(DraftQuestion).where(DraftQuestion.job_id == job.id, DraftQuestion.status == "draft")
                        .order_by(DraftQuestion.no)):
-        reasons = review_reasons(q, min_confidence, require_answer)
+        reasons = review_reasons(q, require_answer)
         if rule_only:
             reasons.append("规则拆题，未经大模型核对")
         if reasons:

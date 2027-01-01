@@ -1,6 +1,5 @@
 import {
   PARSE_STAGES,
-  REVIEW_CONFIDENCE,
   type DraftQuestion,
   type DraftQuestionPatch,
   type JobListItem,
@@ -65,6 +64,7 @@ const STAGE_NOTES: Record<ParseStage, (job: ParseJob, qs: DraftQuestion[]) => st
   ocr: job => `识别 ${job.pageCount} 页`,
   classify: () => `${MOCK_META.stage} · ${MOCK_META.subject} · ${MOCK_META.paperType.replace('考试', '')}`,
   segment: (_, qs) => `${qs.length} 道题`,
+  agent: (_, qs) => `精修 ${qs.length} 题 · 核对答案 ${qs.filter(q => q.agent?.verified).length}`,
   knowledge: (_, qs) => `${new Set(qs.flatMap(q => q.knowledgePoints.map(k => k.id))).size} 个知识点`,
   difficulty: () => '基线估计（越高越难）',
   dedupe: (_, qs) => {
@@ -120,7 +120,6 @@ function renumber(jobId: string, list: DraftQuestion[]) {
   questions.set(jobId, list)
   const job = requireJob(jobId)
   job.questionCount = list.length
-  job.reviewCount = list.filter(q => q.confidence < REVIEW_CONFIDENCE).length
   return list.map(q => withSource(jobId, q))
 }
 
@@ -142,7 +141,6 @@ function advance(job: ParseJob, qs: DraftQuestion[]) {
   if (job.progress >= 100) {
     job.status = 'done'
     job.questionCount = qs.length
-    job.reviewCount = qs.filter(q => q.confidence < REVIEW_CONFIDENCE).length
   }
 }
 
@@ -176,7 +174,7 @@ function runPipeline(job: ParseJob) {
       job.usage = summarizeMockUsage(calls)
       recent.unshift({
         jobId: job.id, fileName: job.fileName, questionCount: job.questionCount,
-        reviewCount: job.reviewCount, savedCount: 0, createdAt: job.createdAt,
+        savedCount: 0, createdAt: job.createdAt,
       })
     }
     notify(job.id)
@@ -197,7 +195,8 @@ function splitByMarks(text: string) {
 function freshStages(options: ParseOptions): StageState[] {
   return PARSE_STAGES.map(stage => ({
     stage,
-    status: (stage === 'knowledge' && !options.knowledge) || (stage === 'dedupe' && !options.dedupe) ? 'skipped' : 'pending',
+    status: (stage === 'knowledge' && !options.knowledge) || (stage === 'dedupe' && !options.dedupe)
+      || (stage === 'agent' && !options.agent) ? 'skipped' : 'pending',
   }))
 }
 
@@ -219,7 +218,6 @@ function makeJob(files: File[], options: ParseOptions, batchId: string | null): 
       stages: freshStages(options),
       meta: null,
       questionCount: 0,
-      reviewCount: 0,
       savedCount: 0,
       usage: null,
       answerTask: null,
@@ -235,7 +233,7 @@ function toItem(job: ParseJob): JobListItem {
   return {
     id: job.id, batchId: job.batchId, fileName: job.fileName, fileType: job.fileType, status: job.status,
     progress: job.progress, currentStage: job.stages.find(s => s.status === 'running')?.stage ?? null,
-    questionCount: job.questionCount, reviewCount: job.reviewCount, savedCount: job.savedCount,
+    questionCount: job.questionCount, savedCount: job.savedCount,
     error: job.error ?? null, createdAt: job.createdAt,
   }
 }
@@ -621,14 +619,22 @@ export const mockParseApi: ParseApi = {
   async updateQuestion(questionId, patch) {
     await sleep(120)
     const { jobId, list, idx } = locate(questionId)
-    // 人工修改过的题视为已核对
     // 只处理实际变化的字段（编辑弹窗会带上全部字段）
     const changed = (k: keyof DraftQuestionPatch) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(list[idx][k])
-    const touchesContent = (['stem', 'options', 'answer', 'type'] as const).some(changed)
+    const touchesContent = (['stem', 'options', 'answer', 'analysis', 'type'] as const).some(changed)
     const touchesAnswer = changed('answer') || changed('analysis')
-    list[idx] = { ...list[idx], ...clone(patch), ...(touchesContent ? { confidence: 1 } : {}) }
+    list[idx] = { ...list[idx], ...clone(patch), ...(touchesContent ? { agent: null } : {}) }
     if (touchesAnswer) list[idx] = { ...list[idx], answerSource: list[idx].answer ? 'manual' : null, answerNote: null }
     renumber(jobId, list)
+    return withSource(jobId, list[idx])
+  },
+
+  async restoreQuestion(questionId) {
+    await sleep(120)
+    const { jobId, list, idx } = locate(questionId)
+    const original = list[idx].agent?.original
+    if (!original) throw new Error('本题没有可恢复的原内容')
+    list[idx] = { ...list[idx], ...clone(original), analysisSource: null, answerNote: null, agent: null, status: 'draft' }
     return withSource(jobId, list[idx])
   },
 
@@ -650,7 +656,7 @@ export const mockParseApi: ParseApi = {
       score,
       knowledgePoints: kps,
       coef: +((prev.coef * prev.score + cur.coef * cur.score) / score).toFixed(2),
-      confidence: Math.min(prev.confidence, cur.confidence),
+      agent: null,
       blockIds: [...prev.blockIds, ...cur.blockIds],
       regions: [...prev.regions, ...cur.regions],
     }
@@ -674,6 +680,7 @@ export const mockParseApi: ParseApi = {
       score: i === n - 1 ? q.score - each * (n - 1) : each,
       answer: answers?.[i] ?? (i === 0 ? q.answer : null),
       analysis: i === 0 ? q.analysis : null,
+      agent: null,
     }))
     list.splice(idx, 1, ...parts)
     return renumber(jobId, list)
@@ -706,7 +713,6 @@ export const mockParseApi: ParseApi = {
     if (r) {
       r.savedCount = job.savedCount
       r.questionCount = job.questionCount
-      r.reviewCount = job.reviewCount
     }
     return { savedCount: ids.size, savedIds: [...ids], skipped, duplicatePaper: null }
   },

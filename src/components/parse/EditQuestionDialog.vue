@@ -163,7 +163,7 @@ function save() {
           <li v-for="h in hits" :key="h.id"><button type="button" @click="pickHit(h)"><b>{{ h.name }}</b><span>{{ h.path }}</span></button></li>
         </ul>
       </label>
-      <p class="tip">公式以 $…$ 包裹的 LaTeX 保存；把光标放在公式内再点「∑ 公式」可修改该公式。{{ tip ?? '保存后该题视为已人工核对，置信度提示将消失。' }}</p>
+      <p class="tip">公式以 $…$ 包裹的 LaTeX 保存；把光标放在公式内再点「∑ 公式」可修改该公式。{{ tip ?? '保存后以你的修改为准，每日巡检不再改动题目内容。' }}</p>
       <p v-if="error" class="err" role="alert">{{ error }}</p>
     </form>
     <template #footer>

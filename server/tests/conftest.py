@@ -55,6 +55,9 @@ os.environ.update({
     "VISION_EXTRA_BODY": "null",
     # 原有用例测试人工入库；自动入库的用例单独开启
     "AUTO_COMMIT": "false",
+    # Agent 精修与题库巡检的用例单独开启
+    "AGENT_ENABLED": "false",
+    "AUDIT_DAILY_QUESTIONS": "0",
     # 测试不访问网络抓取单价
     "PRICE_REFRESH_HOURS": "0",
     "PARSER_CHAIN": '["mineru_cloud","lite"]',

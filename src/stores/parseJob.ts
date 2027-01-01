@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import {
-  REVIEW_CONFIDENCE,
   parseApi,
   type AskDuplicates,
   type CommitResult,
@@ -33,7 +32,7 @@ const JOB_FILTER_STATUS: Record<JobFilter, JobStatus[] | undefined> = {
 /** 试卷解析：上传 → 进度订阅 → 草稿题核对 → 入库 */
 export const useParseJobStore = defineStore('parseJob', () => {
   const phase = ref<ParsePhase>('idle')
-  const options = reactive<ParseOptions>({ ocr: true, answer: true, dedupe: true, knowledge: true })
+  const options = reactive<ParseOptions>({ ocr: true, answer: true, dedupe: true, knowledge: true, agent: true })
   const uploadPct = ref(0)
   const job = ref<ParseJob | null>(null)
   const questions = ref<DraftQuestion[]>([])
@@ -68,8 +67,11 @@ export const useParseJobStore = defineStore('parseJob', () => {
   let jobsRequest: Promise<void> | null = null
   let pollSeq = 0
 
-  const isLow = (q: DraftQuestion) => q.confidence < REVIEW_CONFIDENCE
-  const reviewCount = computed(() => questions.value.filter(isLow).length)
+  /** 自动入库后仍留作草稿的题：不完整、缺少答案或疑似重复 */
+  const pendingCount = computed(() => {
+    const n = questions.value.filter((q) => q.status !== 'saved').length
+    return n < questions.value.length ? n : 0
+  })
   const selectedCount = computed(() => questions.value.filter((q) => selected.value.has(q.id)).length)
   const allSelected = computed(() => !!questions.value.length && selectedCount.value === questions.value.length)
   const missingAnswerCount = computed(() => questions.value.filter((q) => !q.answer).length)
@@ -465,6 +467,14 @@ export const useParseJobStore = defineStore('parseJob', () => {
     })
   }
 
+  function restoreQuestion(id: string) {
+    return withBusy(id, async () => {
+      const q = await parseApi.restoreQuestion(id)
+      questions.value = questions.value.map((x) => (x.id === id ? q : x))
+      return q
+    })
+  }
+
   const mergeWithPrevious = (id: string) =>
     withBusy(id, async () => applyQuestions(await parseApi.mergeWithPrevious(id)))
 
@@ -535,8 +545,8 @@ export const useParseJobStore = defineStore('parseJob', () => {
     refreshJobs, setJobsPage, setJobsFilter, watchJobs, openJob, backToList, retryJob, cancelJob, getSimilar, markEvalSample,
     missingAnswerCount, answerTask, answering, isAnswering, generateAnswers,
     missingKnowledgeCount, knowledgeRunning, tagKnowledge,
-    reviewCount, selectedCount, allSelected, isLow,
-    loadRecent, start, stop, updateQuestion, mergeWithPrevious, splitSubQuestions, getSource, updateMeta,
+    pendingCount, selectedCount, allSelected,
+    loadRecent, start, stop, updateQuestion, restoreQuestion, mergeWithPrevious, splitSubQuestions, getSource, updateMeta,
     toggleSelect, toggleAll, commit, reset,
   }
 })

@@ -4,6 +4,7 @@ export const STAGE_LABELS: Record<ParseStage, string> = {
   ocr: '版面识别与文字提取（OCR）',
   classify: '试卷分类：学段 / 学科 / 类型',
   segment: '题目切分与题型判断',
+  agent: 'Agent 精修：排版、核对答案、讲解',
   knowledge: '知识点标注',
   difficulty: '难度评估',
   dedupe: '题库查重',
@@ -11,7 +12,7 @@ export const STAGE_LABELS: Record<ParseStage, string> = {
 
 /** 任务列表中的简短阶段名 */
 export const STAGE_SHORT: Record<ParseStage, string> = {
-  ocr: '版面识别', classify: '试卷分类', segment: '拆题', knowledge: '知识点', difficulty: '难度评估', dedupe: '查重',
+  ocr: '版面识别', classify: '试卷分类', segment: '拆题', agent: 'Agent 精修', knowledge: '知识点', difficulty: '难度评估', dedupe: '查重',
 }
 
 export const STATUS_LABELS: Record<JobStatus, string> = {

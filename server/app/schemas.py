@@ -8,12 +8,10 @@ from pydantic.alias_generators import to_camel
 
 QuestionType = Literal["单选题", "多选题", "填空题", "解答题"]
 QUESTION_TYPES: tuple[QuestionType, ...] = ("单选题", "多选题", "填空题", "解答题")
-ParseStage = Literal["ocr", "classify", "segment", "knowledge", "difficulty", "dedupe"]
-PARSE_STAGES: tuple[ParseStage, ...] = ("ocr", "classify", "segment", "knowledge", "difficulty", "dedupe")
+ParseStage = Literal["ocr", "classify", "segment", "agent", "knowledge", "difficulty", "dedupe"]
+PARSE_STAGES: tuple[ParseStage, ...] = ("ocr", "classify", "segment", "agent", "knowledge", "difficulty", "dedupe")
 StageStatus = Literal["pending", "running", "done", "skipped", "failed"]
 JobStatus = Literal["uploading", "queued", "running", "done", "failed", "cancelled"]
-
-REVIEW_CONFIDENCE = 0.8
 
 Bbox = tuple[float, float, float, float]
 
@@ -32,6 +30,8 @@ class ParseOptions(Model):
     answer: bool = True
     dedupe: bool = True
     knowledge: bool = True
+    # Agent 精修：排版、核对答案、写讲解
+    agent: bool = True
 
 
 class StageState(Model):
@@ -292,7 +292,6 @@ class ParseJobOut(Model):
     stages: list[StageState]
     meta: PaperMeta | None
     question_count: int = 0
-    review_count: int = 0
     saved_count: int = 0
     error: str | None = None
     usage: UsageSummary | None = None
@@ -316,7 +315,6 @@ class JobListItem(Model):
     # 进行中的阶段，用于列表中显示「拆题中…」
     current_stage: ParseStage | None
     question_count: int
-    review_count: int
     saved_count: int
     # 只有参考答案的文件：识别到答案的题数；试卷为 null
     sheet_count: int | None = None
@@ -426,6 +424,17 @@ class KnowledgePointRef(Model):
     in_tree: bool = False
 
 
+class QuestionAgentInfo(Model):
+    """Agent 精修记录。"""
+
+    # 改动的部分：排版 / 题型 / 答案 / 讲解
+    changes: list[str] = []
+    # 答案经过核对：与原卷答案一致，或两次独立作答一致
+    verified: bool = False
+    # 精修前的题干、选项、答案与解析，供对照；为空时没有可恢复的内容
+    original: dict[str, Any] = {}
+
+
 class DraftQuestionOut(Model):
     id: str
     job_id: str
@@ -440,13 +449,14 @@ class DraftQuestionOut(Model):
     answer: str | None
     analysis: str | None
     answer_source: Literal["paper", "ai", "manual"] | None = None
+    # 解析来源；原卷有答案、解析由 AI 补充时与 answer_source 不同
+    analysis_source: Literal["paper", "ai", "manual"] | None = None
     answer_note: str | None = None
     knowledge_points: list[KnowledgePointRef]
     # 难度系数 0–1，越高越难，1 为最难
     coef: float
     # baseline 按题位估算 / ai 大模型评估 / manual 老师调整
     difficulty_source: Literal["baseline", "ai", "manual"] | None = None
-    confidence: float
     block_ids: list[str]
     regions: list[SourceRegion]
     # 题目内配图的访问地址（几何图、函数图像等）
@@ -454,6 +464,8 @@ class DraftQuestionOut(Model):
     source: QuestionSource | None = None
     duplicate_of: str | None
     status: Literal["draft", "saved"]
+    # 未经 Agent 精修或已恢复原内容时为 null
+    agent: QuestionAgentInfo | None = None
 
 
 class DraftQuestionPatch(Model):
@@ -479,7 +491,6 @@ class RecentUpload(Model):
     job_id: str
     file_name: str
     question_count: int
-    review_count: int
     saved_count: int
     created_at: UtcDatetime
 
@@ -574,6 +585,22 @@ class KnowledgeNodeHit(Model):
 
 # ---------------- 校本题库与试卷库 ----------------
 
+class AuditStatus(Model):
+    """题库巡检：每天在大模型空闲时段抽查并修正一部分题。"""
+
+    enabled: bool
+    daily: int
+    # 空闲时段（北京时间，时）
+    start_hour: int
+    end_hour: int
+    # 最近一次巡检；从未运行过时均为空
+    last_at: UtcDatetime | None = None
+    scanned: int = 0
+    fixed: int = 0
+    flagged: int = 0
+    failed: int = 0
+
+
 class BankQuestionOut(Model):
     owner_id: str | None = None
     reviewed_by: str | None = None
@@ -587,6 +614,8 @@ class BankQuestionOut(Model):
     answer: str | None
     analysis: str | None
     answer_source: Literal["paper", "ai", "manual"] | None = None
+    # 解析来源；原卷有答案、解析由 AI 补充时与 answer_source 不同
+    analysis_source: Literal["paper", "ai", "manual"] | None = None
     # AI 生成答案的提示，如「题目含图，AI 未看到图片，答案可能不准确」
     answer_note: str | None = None
     knowledge_points: list[KnowledgePointRef]
@@ -596,6 +625,10 @@ class BankQuestionOut(Model):
     source: QuestionSource | None = None
     # 所属试卷（即来源解析任务 id）
     paper_id: str
+    # 最近一次 Agent 修改的记录（解析时精修或巡检修正）
+    agent: QuestionAgentInfo | None = None
+    # 最近一次巡检的时间
+    audited_at: UtcDatetime | None = None
     created_at: UtcDatetime
 
 

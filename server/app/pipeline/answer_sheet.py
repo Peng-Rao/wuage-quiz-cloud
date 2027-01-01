@@ -22,10 +22,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
-from ..db import DraftQuestion, ParseBlock, ParseJob, SessionLocal
+from ..db import BankQuestion, DraftQuestion, ParseBlock, ParseJob, SessionLocal
 from .llm import LLMError, prompt, structured
 from .outputs import SheetKind, SheetMatch, SheetOutput
 from .segment import COMPACT_ANSWER_RE, IMAGE_MARK, Q_START_RE, Unit, join_lines, split_inline_answer
+from .typeset import canonical
 
 log = logging.getLogger(__name__)
 
@@ -315,6 +316,33 @@ async def verify(sheet: Paper, paper: Paper, pairs: Pairs, wrong: set[int], sett
     return bad
 
 
+def _fillable(q: DraftQuestion) -> bool:
+    """缺少答案的草稿题；AI 给出的答案（包括已自动入库的）也由参考答案取代。"""
+    return q.answer_source == "ai" or (q.status == "draft" and not (q.answer or "").strip())
+
+
+def _fill(s: Session, q: DraftQuestion, sheet: dict[str, Any]) -> None:
+    same = canonical(q.answer or "") == canonical(sheet["answer"])
+    note = "参考答案中有图片，请对照原文件补充" if sheet["image"] else None
+    if sheet["analysis"]:
+        analysis, source = sheet["analysis"], "paper"
+    elif q.analysis_source == "ai" and not same and q.type in ("单选题", "多选题"):
+        analysis, source = None, None  # AI 讲解得出的是另一个选项
+    else:
+        analysis, source = q.analysis, q.analysis_source
+        if source == "ai" and not same:
+            note = note or "讲解由 AI 按自己的答案写成，请对照参考答案核对"
+    rows = [q]
+    if q.status == "saved":
+        rows += s.scalars(select(BankQuestion).where(BankQuestion.source_draft_id == q.id))
+    for row in rows:
+        row.answer, row.answer_source, row.answer_note = sheet["answer"], "paper", note
+        row.analysis, row.analysis_source = analysis, source
+        if isinstance(row, BankQuestion) and not same:
+            # 答案有变化：需重新审核，并尽快巡检补上讲解
+            row.reviewed_at = row.reviewed_by = row.audited_at = None
+
+
 async def _link(sheet_id: str, paper_id: str, settings: Settings) -> None:
     with SessionLocal() as s:
         sheet, paper = s.get(ParseJob, sheet_id), s.get(ParseJob, paper_id)
@@ -325,7 +353,7 @@ async def _link(sheet_id: str, paper_id: str, settings: Settings) -> None:
         if matched is None:
             return
         pairs, wrong = matched
-        todo = {no: q.id for no, q, _ in pairs if q.status == "draft" and not (q.answer or "").strip()}
+        todo = {no: q.id for no, q, _ in pairs if _fillable(q)}
         names = [Paper(j.id, j.file_name, (j.meta or {}).get("title") or "") for j in (sheet, paper)]
     if not todo:
         return
@@ -337,12 +365,9 @@ async def _link(sheet_id: str, paper_id: str, settings: Settings) -> None:
         for no, qid in todo.items():
             q = s.get(DraftQuestion, qid, with_for_update=True)
             # 复核期间老师可能已填写、入库或删除
-            if no in bad or q is None or q.status != "draft" or (q.answer or "").strip():
+            if no in bad or q is None or not _fillable(q):
                 continue
-            q.answer, q.answer_source, q.answer_note = answers[no]["answer"], "paper", None
-            if answers[no]["image"]:
-                q.answer_note = "参考答案中有图片，请对照原文件补充"
-            q.analysis = q.analysis or answers[no]["analysis"]
+            _fill(s, q, answers[no])
             filled.append(no)
         sheet = s.get(ParseJob, sheet_id, with_for_update=True)
         if sheet is not None and sheet.answer_sheet:

@@ -249,6 +249,15 @@ export const mockBankApi: BankApi = {
     if (!q) throw new Error('题目不存在')
     return Object.assign(q, patch)
   },
+  async restoreQuestion() {
+    throw new Error('本题没有可恢复的原内容')
+  },
+  async auditStatus() {
+    await sleep(80)
+    return {
+      enabled: true, daily: 60, startHour: 0, endHour: 7, lastAt: new Date().toISOString(), scanned: 60, fixed: 7, flagged: 2, failed: 0,
+    }
+  },
   async updatePaperMeta(id, meta) {
     await sleep(120)
     const p = SEEDS.find((s) => s.id === id)

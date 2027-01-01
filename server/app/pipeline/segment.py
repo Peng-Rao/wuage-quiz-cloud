@@ -2,13 +2,14 @@
 
 1. 规则：识别大题标题（一、单选题 …每小题 5 分）、题号、卷末答案区，得到候选切分。
 2. 大模型（可选）：只返回「版面单元 id 的分组」，不重写题干，避免编造内容并保留原图位置。
-   校验不通过时退回规则结果；两者不一致的题降低置信度，进入「待核对」。
+   校验不通过时退回规则结果；两者不一致的题降低置信度（只在内部使用），由审卷 Agent 复核。
 """
 
 import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from ..config import Settings
@@ -908,45 +909,28 @@ def attach_materials(questions: list[Question], materials: list[Material], units
                 q.confidence = round(min(0.99, q.confidence + 0.3), 2)
 
 
-async def segment(units: list[Unit], settings: Settings, *, with_answer: bool) -> Segmentation:
+# 分组 → 题目；复核分组时用它查看修改后的题目
+BuildFn = Callable[[list[dict]], list[Question]]
+# 拆题复核（见 structure_agent.py）：返回修正后的分组与说明，不需要修正时为 None
+ReviewFn = Callable[[list[Unit], list[dict], BuildFn], Awaitable[tuple[list[dict], str] | None]]
+
+
+async def segment(units: list[Unit], settings: Settings, *, with_answer: bool,
+                  review: ReviewFn | None = None) -> Segmentation:
     materials = find_materials(units)
     if materials:
         removed = {i for m in materials for i in m.removed}
         all_units, units = units, [u for u in units if u.id not in removed]
-    seg = await _segment(units, settings, with_answer=with_answer)
+    seg = await _segment(units, settings, with_answer=with_answer, review=review)
     if materials:
         attach_materials(seg.questions, materials, all_units)
     return seg
 
 
-async def _segment(units: list[Unit], settings: Settings, *, with_answer: bool) -> Segmentation:
-    rule = rule_segment(units, with_answer=with_answer)
-    if not settings.llm_enabled:
-        rule.warnings.append("未配置大模型，仅使用规则拆题")
-        return rule
-    if len(units) > settings.llm_max_units:
-        rule.warnings.append(f"版面单元过多（{len(units)}），仅使用规则拆题")
-        return rule
-
+def _from_groups(groups: list[dict], units: list[Unit], rule: Segmentation, *, with_answer: bool) -> list[Question]:
+    """按分组（单元 id）用原文生成题目；大题信息与置信度参照规则结果。"""
     known = {u.id: u for u in units}
-    try:
-        rule_ids = {i for q in rule.questions for i in q.unit_ids}
-
-        def check(out: SegmentOutput) -> tuple[list[dict], int]:
-            # 不合格时错误说明会发给大模型重新分组一次
-            groups, repairs = _validate_llm(out.questions, known)
-            got = {i for g in groups for i in g["units"] + g["answer_units"]}
-            if rule_ids and len(rule_ids & got) < MIN_LLM_COVERAGE * len(rule_ids):
-                raise ValueError("分组遗漏了大部分题目内容，请覆盖所有题目的单元")
-            return groups, repairs
-
-        groups, repairs = await structured(SEGMENT_PROMPT, {"input": _llm_payload(units)}, SegmentOutput, settings,
-                                           purpose="segment", check=check)
-    except (LLMError, ValueError) as e:
-        log.warning("大模型拆题结果不可用：%s", e)
-        rule.warnings.append(f"大模型拆题失败，已使用规则结果：{e}")
-        return rule
-
+    groups = [{**g, "units": list(g["units"])} for g in groups]
     # 规则结果提供大题信息（类型、每题分值），按首个单元归属到对应大题
     rule_by_unit = {uid: q for q in rule.questions for uid in q.unit_ids}
     refs = [next((rule_by_unit[i] for i in g["units"] if i in rule_by_unit), None) for g in groups]
@@ -984,8 +968,8 @@ async def _segment(units: list[Unit], settings: Settings, *, with_answer: bool) 
         # 答案区单元不计入题目区域，避免「查看原图」框到卷末答案
         q = _build(printed_no, lines, g["units"], section, None, each, section_answer, with_answer,
                    llm_type=qtype, llm_score=score)
-        # 与规则结果一致则略微提升置信度，不一致或经过自动修正则进入待核对
-        if g["repaired"]:
+        # 与规则结果一致则略微提升置信度，不一致或经过自动修正则降低，由审卷 Agent 复核
+        if g.get("repaired"):
             q.confidence = round(max(0.3, q.confidence - 0.25), 2)
             q.flags.append("大模型分组有误，已自动修正")
         elif ref and _overlap(question_part(ref.unit_ids, lambda i: known[i].text if i in known else ""),
@@ -999,6 +983,48 @@ async def _segment(units: list[Unit], settings: Settings, *, with_answer: bool) 
     if with_answer:
         finalize_answers(questions, units)
     assign_scores(questions, rule.sections, rule.paper_total)
-    warnings = rule.warnings + ([f"大模型拆题有 {repairs} 处分组问题，已自动修正，相关题目已标记待核对"] if repairs else [])
+    return questions
+
+
+async def _segment(units: list[Unit], settings: Settings, *, with_answer: bool,
+                   review: ReviewFn | None = None) -> Segmentation:
+    rule = rule_segment(units, with_answer=with_answer)
+    if not settings.llm_enabled:
+        rule.warnings.append("未配置大模型，仅使用规则拆题")
+        return rule
+    if len(units) > settings.llm_max_units:
+        rule.warnings.append(f"版面单元过多（{len(units)}），仅使用规则拆题")
+        return rule
+
+    known = {u.id: u for u in units}
+    try:
+        rule_ids = {i for q in rule.questions for i in q.unit_ids}
+
+        def check(out: SegmentOutput) -> tuple[list[dict], int]:
+            # 不合格时错误说明会发给大模型重新分组一次
+            groups, repairs = _validate_llm(out.questions, known)
+            got = {i for g in groups for i in g["units"] + g["answer_units"]}
+            if rule_ids and len(rule_ids & got) < MIN_LLM_COVERAGE * len(rule_ids):
+                raise ValueError("分组遗漏了大部分题目内容，请覆盖所有题目的单元")
+            return groups, repairs
+
+        groups, repairs = await structured(SEGMENT_PROMPT, {"input": _llm_payload(units)}, SegmentOutput, settings,
+                                           purpose="segment", check=check)
+    except (LLMError, ValueError) as e:
+        log.warning("大模型拆题结果不可用：%s", e)
+        rule.warnings.append(f"大模型拆题失败，已使用规则结果：{e}")
+        return rule
+
+    def build(groups: list[dict]) -> list[Question]:
+        return _from_groups(groups, units, rule, with_answer=with_answer)
+
+    questions = build(groups)
+    notes = []
+    if review is not None and (fixed := await review(units, groups, build)) is not None:
+        questions = build(fixed[0])
+        notes.append(fixed[1])
+    warnings = rule.warnings + notes
+    if repairs:
+        warnings.append(f"大模型拆题有 {repairs} 处分组问题，已自动修正")
     return Segmentation(questions=questions, preamble=rule.preamble, used_llm=True, warnings=warnings,
                         sections=rule.sections, paper_total=rule.paper_total)

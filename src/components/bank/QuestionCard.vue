@@ -7,6 +7,7 @@ import { dateLabel, shortSource } from '@/utils/source'
 import { plainText } from '@/utils/math'
 import { noSep, optionCols, optionLabel, provideSubject } from '@/utils/subject'
 import { useAppStore } from '@/stores/app'
+import AnalysisText from '@/components/AnalysisText.vue'
 import MathText from '@/components/MathText.vue'
 import MaterialText from '@/components/MaterialText.vue'
 
@@ -23,7 +24,7 @@ const props = defineProps<{
   /** 试卷详情中不显示来源（即本卷），序号后显示分值 */
   inPaper?: boolean
 }>()
-defineEmits<{ 'toggle-answer': []; 'toggle-basket': []; similar: []; edit: [] }>()
+defineEmits<{ 'toggle-answer': []; 'toggle-basket': []; similar: []; edit: []; restore: [] }>()
 
 const app = useAppStore()
 const layout = provideSubject(() => props.q.source?.subject || app.subject)
@@ -60,8 +61,13 @@ const paperTitle = computed(() => props.q.source?.title || props.q.source?.fileN
     </div>
     <div v-if="showAnswer" class="qc-answer">
       <div><b>【答案】</b><MathText v-if="q.answer" :text="q.answer" /><span v-else class="none">暂无</span></div>
-      <div v-if="q.analysis"><b>【解析】</b><MathText :text="q.analysis" /></div>
-      <div v-if="q.answerSource === 'ai'" class="ai">答案由 AI 生成，请核对后使用<template v-if="q.answerNote">（{{ q.answerNote }}）</template></div>
+      <div v-if="q.analysis"><b>【解析】</b><AnalysisText :text="q.analysis" /></div>
+      <div v-if="q.answerSource === 'ai'" class="ai">{{ q.agent?.verified ? '答案由 AI 作答，两次独立作答一致' : '答案由 AI 生成，请核对后使用' }}<template v-if="q.answerNote">（{{ q.answerNote }}）</template></div>
+      <div v-else-if="q.answerNote" class="ai">⚠ {{ q.answerNote }}</div>
+      <div v-if="canEdit && q.agent?.original" class="agent">
+        Agent 修改过本题{{ q.agent.changes.length ? `（${q.agent.changes.join('、')}）` : '' }}
+        <button class="btn-link is-primary" @click="$emit('restore')">恢复修改前的内容</button>
+      </div>
     </div>
     <div class="qc-foot">
       <span>{{ dateLabel(q.createdAt) }}</span>
@@ -118,6 +124,8 @@ const paperTitle = computed(() => props.q.source?.title || props.q.source?.fileN
 }
 .qc-answer b { color: var(--c-primary); font-weight: 600; }
 .qc-answer .ai { font-size: 12px; color: var(--c-accent); }
+.qc-answer .agent { font-size: 12px; color: var(--c-text-3); }
+.qc-answer .agent .btn-link { font-size: 12px; }
 .none { color: var(--c-text-4); }
 .qc-foot {
   border-top: 1px solid var(--c-divider); padding: 8px 12px 8px 22px; display: flex; flex-wrap: wrap; align-items: center;

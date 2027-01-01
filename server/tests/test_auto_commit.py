@@ -1,4 +1,4 @@
-"""自动入库：解析完成后确定的题直接存入题库，不确定的留给人工审核。"""
+"""自动入库：解析完成后可以使用的题直接存入题库，不完整、缺答案、重复的留给人工处理。"""
 
 import pytest
 from sqlalchemy import select
@@ -34,20 +34,23 @@ def draft(**kw) -> DraftQuestion:  # noqa: ANN003
 
 @pytest.mark.parametrize("kw,reasons", [
     ({}, []),
-    ({"confidence": 0.7}, ["置信度低"]),
+    # 识别可靠程度低、答案存疑都不妨碍入库，由每日巡检复查
+    ({"confidence": 0.3}, []),
     ({"stem": " "}, ["题干为空"]),
     ({"options": ["A. [公式]"]}, ["公式未识别"]),
     ({"answer": ""}, ["缺少答案"]),
-    ({"answer_note": "题目含图，AI 未看到图片"}, ["答案待确认"]),
+    ({"answer_note": "题目含图，AI 未看到图片"}, []),
+    ({"agent": {"complete": False}}, ["题目不完整"]),
+    ({"agent": {"complete": True}}, []),
     ({"duplicate_of": "k1"}, ["疑似重复"]),
-    ({"confidence": 0.5, "answer": None}, ["置信度低", "缺少答案"]),
+    ({"stem": "", "answer": None}, ["题干为空", "缺少答案"]),
 ])
 def test_review_reasons(kw, reasons):
-    assert review_reasons(draft(**kw), 0.8, require_answer=True) == reasons
+    assert review_reasons(draft(**kw), require_answer=True) == reasons
 
 
 def test_answer_not_required_when_disabled():
-    assert review_reasons(draft(answer=None), 0.8, require_answer=False) == []
+    assert review_reasons(draft(answer=None), require_answer=False) == []
 
 
 def parse(client, name: str, data: bytes) -> dict:  # noqa: F811
@@ -70,13 +73,13 @@ def test_auto_commit_after_parse(client, monkeypatch):  # noqa: F811
     saved = [d for d in drafts if d.status == "saved"]
     pending = [d for d in drafts if d.status == "draft"]
     # 入库与否和判定规则一致：确定的全部入库，不确定的全部留给人工
-    assert saved and all(not review_reasons(d, 0.8, True) for d in saved)
-    assert all(review_reasons(d, 0.8, True) for d in pending)
+    assert saved and all(not review_reasons(d, True) for d in saved)
+    assert all(review_reasons(d, True) for d in pending)
     assert {b.source_draft_id for b in bank} == {d.id for d in saved}
     assert all(b.reviewed_at is None for b in bank)  # 分配给教师的审核不变
     # 第 4 题没有答案，留待人工审核
     q4 = next(d for d in drafts if "|-3|" in d.stem)
-    assert q4.status == "draft" and "缺少答案" in review_reasons(q4, 0.8, True)
+    assert q4.status == "draft" and "缺少答案" in review_reasons(q4, True)
     assert job["savedCount"] == len(saved)
     assert any(w.startswith(f"自动入库 {len(saved)} 道") for w in warnings)
 
@@ -106,7 +109,7 @@ def test_rule_only_split_is_not_auto_committed():
         db.add(DraftQuestion(id="qruleonly1", job_id=job.id, no=1, type="单选题", score=5, page=1, stem="题干",
                              options=[], answer="A", knowledge_points=[], coef=0.5, confidence=0.95))
         db.flush()
-        res = auto_commit(db, job, 0.8, True)
+        res = auto_commit(db, job, True)
         assert res.saved == 0 and res.pending["规则拆题，未经大模型核对"] == 1
-        assert auto_commit(db, job, 0.8, True, rule_only_ok=True).saved == 1
+        assert auto_commit(db, job, True, rule_only_ok=True).saved == 1
         db.rollback()

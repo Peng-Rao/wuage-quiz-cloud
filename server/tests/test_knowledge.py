@@ -8,7 +8,8 @@ import pytest
 from app.config import get_settings
 import re
 
-from app.pipeline import difficulty, knowledge
+from app.db import DraftQuestion
+from app.pipeline import answer, difficulty, knowledge
 from app.pipeline.classify import rule_title
 from app.pipeline.knowledge import _clean, kp_id
 
@@ -45,6 +46,12 @@ def paper(client, chapter_tree):  # noqa: F811
     from app.pipeline.knowledge import _items
     assert _items({"questions": [{"no": 1}, "x"]}) == [{"no": 1}] == _items([{"no": 1}])
     assert _items({"other": []}) == [] == _items("x")
+
+
+def test_payload_with_more_than_eight_options():
+    """选词填空等题的选项可能超过 8 个。"""
+    q = DraftQuestion(no=1, type="填空题", score=10, stem="选词填空", material=None, options=list("abcdefghij"), images=[])
+    assert "J．j" in knowledge._payload([q]) and "J．j" in answer._question_payload(q)
 
 
 def test_question_source(client, paper):  # noqa: F811
@@ -205,7 +212,7 @@ def test_patch_only_marks_real_changes(client, paper):  # noqa: F811
         "stem": q["stem"] + "。", "answer": q["answer"], "analysis": q["analysis"],
         "knowledgePoints": [{"id": "kp_随便", "name": "集合的基本运算"}, {"id": "x", "name": " 集合的基本运算 "}],
     }).json()
-    assert r["answerSource"] == "paper" and r["confidence"] == 1.0
+    assert r["answerSource"] == "paper"
     # 名称与内置知识树节点「1.3 集合的基本运算」一致（忽略编号），归入该节点
     [kp] = r["knowledgePoints"]
     assert kp["inTree"] and kp["name"] == "1.3 集合的基本运算" and kp["path"].endswith("1.3 集合的基本运算")

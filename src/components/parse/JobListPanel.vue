@@ -31,7 +31,6 @@ function meta(j: JobListItem): string {
     if (j.sheetCount != null) return `参考答案 · ${j.sheetCount} 题`
     const parts = [`${j.questionCount} 题`]
     if (j.savedCount) parts.push(j.savedCount >= j.questionCount ? '已入库' : `已入库 ${j.savedCount}`)
-    else if (j.reviewCount) parts.push(`待核对 ${j.reviewCount}`)
     return parts.join(' · ')
   }
   if (j.status === 'failed') return failureText(j.error)

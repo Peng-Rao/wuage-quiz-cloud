@@ -88,7 +88,6 @@ const STAGE_STATUS: Record<string, string> = { pending: '等待', running: '进�
                 <div class="q-head">
                   <b>{{ q.no }}.</b><span class="adm-badge">{{ q.type }}</span><span class="adm-badge">{{ q.score }} 分</span>
                   <span class="adm-badge" :class="q.status === 'saved' ? 'ok' : ''">{{ q.status === 'saved' ? '已入库' : '草稿' }}</span>
-                  <span v-if="q.confidence < 0.8" class="adm-badge warn">待核对</span>
                   <span v-if="!q.hasAnswer" class="adm-badge">无答案</span>
                   <small>第 {{ q.page }} 页</small>
                 </div>

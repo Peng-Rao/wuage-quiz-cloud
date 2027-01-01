@@ -277,7 +277,7 @@ function cachedText(p: ModelPrice): string {
 
       <div class="grid-2" :class="{ stale: loading }">
         <section class="card block">
-          <div class="block-head"><h2>按账号</h2><small>解析任务计入上传者</small></div>
+          <div class="block-head"><h2>按账号</h2><small>解析任务计入上传者，系统任务计入管理员</small></div>
           <BreakdownList :items="userItems" :format="money" empty="区间内没有调用" />
         </section>
         <section class="card block">

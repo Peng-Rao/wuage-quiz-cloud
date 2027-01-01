@@ -183,8 +183,9 @@ class _ChatOpenAI(ChatOpenAI):
 
 
 def chat_model(settings: Settings, *, vision: bool = False, model: str | None = None,
-               client: httpx2.AsyncClient | None = None) -> ChatOpenAI:
-    """文字模型（LLM_*，要求输出 JSON 对象）或看图模型（VISION_*，部分看图模型不支持 response_format）。"""
+               client: httpx2.AsyncClient | None = None, json_mode: bool = True) -> ChatOpenAI:
+    """文字模型（LLM_*，要求输出 JSON 对象）或看图模型（VISION_*，部分看图模型不支持 response_format）。
+    json_mode=False 用于工具调用：JSON 输出模式会使模型不调用工具。"""
     if vision:
         base_url = settings.vision_base_url or settings.llm_base_url
         api_key = settings.vision_api_key or settings.llm_api_key
@@ -194,18 +195,22 @@ def chat_model(settings: Settings, *, vision: bool = False, model: str | None = 
         base_url, api_key, extra = settings.llm_base_url, settings.llm_api_key, dict(settings.llm_extra_body)
         model = model or settings.llm_model
         # 放在 extra_body 而不是 model_kwargs：后者会让 LangChain 改走 SDK 的 beta 解析流，对非 OpenAI 厂商的数据块校验过严
-        extra = {"response_format": {"type": "json_object"}, **extra}
+        if json_mode:
+            extra = {"response_format": {"type": "json_object"}, **extra}
     return _ChatOpenAI(
         model=model, base_url=base_url, api_key=api_key, temperature=0, timeout=settings.llm_timeout,
         max_retries=0, streaming=True, stream_usage=True, extra_body=extra or None, http_async_client=client,
     )
 
 
-def _resilient(settings: Settings, *, vision: bool, client: httpx2.AsyncClient, attempts: int) -> Runnable:
+def _resilient(settings: Settings, *, vision: bool, client: httpx2.AsyncClient, attempts: int,
+               tools: list[dict[str, Any]] | None = None) -> Runnable:
     """模型调用 + 失败分类 + 指数退避重试，配置了备用模型时再接上备用模型（只用于文字模型）。"""
 
     def one(model: str) -> Runnable:
-        chat = chat_model(settings, vision=vision, model=model, client=client)
+        chat: Runnable = chat_model(settings, vision=vision, model=model, client=client, json_mode=not tools)
+        if tools:
+            chat = chat.bind_tools(tools)  # type: ignore[attr-defined]
 
         async def call(messages: list[BaseMessage], config: RunnableConfig) -> BaseMessage:
             try:
@@ -276,15 +281,15 @@ class UsageCallback(BaseCallbackHandler):
 
 # ---------------- 调用 ----------------
 
-async def complete(messages: list[BaseMessage], settings: Settings, *, purpose: str, vision: bool = False,
-                   retries: int = RETRIES) -> str:
-    """发送消息，返回模型输出的文字（含重试与备用模型）。"""
+async def chat(messages: list[BaseMessage], settings: Settings, *, purpose: str, vision: bool = False,
+               retries: int = RETRIES, tools: list[dict[str, Any]] | None = None) -> AIMessage:
+    """发送消息，返回模型的回复（含重试与备用模型）；给出 tools 时回复中可能带有工具调用。"""
     if vision and not settings.vision_enabled:
         raise LLMError("未配置看图模型")
     if not vision and not settings.llm_enabled:
         raise LLMError("未配置大模型")
     async with httpx2.AsyncClient(transport=transport, timeout=settings.llm_timeout) as client:
-        runnable = _resilient(settings, vision=vision, client=client, attempts=retries + 1)
+        runnable = _resilient(settings, vision=vision, client=client, attempts=retries + 1, tools=tools)
         try:
             message = await runnable.ainvoke(messages, config={"callbacks": [UsageCallback(purpose)]})
         except LLMError as e:
@@ -295,7 +300,13 @@ async def complete(messages: list[BaseMessage], settings: Settings, *, purpose: 
             raise
     if not vision:
         ai_status.record(settings.llm_model, None)
-    return _text(message.content)
+    return message
+
+
+async def complete(messages: list[BaseMessage], settings: Settings, *, purpose: str, vision: bool = False,
+                   retries: int = RETRIES) -> str:
+    """发送消息，返回模型输出的文字。"""
+    return _text((await chat(messages, settings, purpose=purpose, vision=vision, retries=retries)).content)
 
 
 REPAIR = "你上一次的回答不符合要求：{error}\n请修正后重新输出完整的 JSON，只输出 JSON，不要任何说明文字。"

@@ -11,6 +11,7 @@ import QuestionCard from './QuestionCard.vue'
 import SimilarDialog from '@/components/parse/SimilarDialog.vue'
 import BankEditDialog from './BankEditDialog.vue'
 import LoadingState from '@/components/LoadingState.vue'
+import Pager from '@/components/Pager.vue'
 
 /** 选题结果区（章节选题、知识点选题共用）：场景 / 题型 / 难度 / 更多筛选，排序、结果内搜索、题目列表与分页 */
 const props = defineProps<{
@@ -108,11 +109,6 @@ watch(page, () => {
 })
 
 const pageCount = computed(() => Math.max(1, Math.ceil(result.value.total / PAGE_SIZE)))
-const pageList = computed(() => {
-  const n = pageCount.value, p = page.value
-  const keep = [...new Set([1, p - 1, p, p + 1, n])].filter((x) => x >= 1 && x <= n).sort((a, b) => a - b)
-  return keep.flatMap((x, i) => (i && x - keep[i - 1] > 1 ? ['…' as const, x] : [x]))
-})
 
 // 详情（答案解析）：全局开关 + 单题覆盖
 const allAns = ref(false)
@@ -132,6 +128,13 @@ const editing = ref<{ q: BankQuestion; no: number } | null>(null)
 function openEdit(q: BankQuestion, no: number) {
   editing.value = { q, no }
   editOpen.value = true
+}
+async function restore(q: BankQuestion) {
+  try {
+    onEdited(await bankApi.restoreQuestion(q.id))
+  } catch (e) {
+    error.value = (e as Error).message
+  }
 }
 function onEdited(q: BankQuestion) {
   result.value = { ...result.value, items: result.value.items.map((x) => (x.id === q.id ? q : x)) }
@@ -240,7 +243,7 @@ function resetFilters() {
         :show-answer="showAns(q.id)" :in-basket="basket.has(q.id)"
         @toggle-answer="ansOpen[q.id] = !showAns(q.id)" @toggle-basket="basket.toggle(fromBank(q))"
         :can-similar="auth.isStaff" @similar="openSimilar(q, (page - 1) * PAGE_SIZE + i + 1)"
-        :can-edit="auth.isAdmin" @edit="openEdit(q, (page - 1) * PAGE_SIZE + i + 1)"
+        :can-edit="auth.isAdmin" @restore="restore(q)" @edit="openEdit(q, (page - 1) * PAGE_SIZE + i + 1)"
       />
     </div>
 
@@ -251,14 +254,7 @@ function resetFilters() {
       <span v-if="auth.isStaff" class="small">题库中的题来自「试卷解析」核对后保存的校本题目，<RouterLink to="/upload">去上传试卷</RouterLink>。</span>
     </div>
 
-    <nav v-if="pageCount > 1" class="pager" aria-label="分页">
-      <button :disabled="page === 1" aria-label="上一页" @click="page--">‹</button>
-      <template v-for="(p, i) in pageList" :key="i">
-        <span v-if="p === '…'" class="ellipsis">…</span>
-        <button v-else :class="{ on: page === p }" :aria-current="page === p ? 'page' : undefined" @click="page = p">{{ p }}</button>
-      </template>
-      <button :disabled="page === pageCount" aria-label="下一页" @click="page++">›</button>
-    </nav>
+    <Pager :page="page" :page-count="pageCount" @change="page = $event" />
 
     <SimilarDialog v-model="simOpen" :title="simTitle" :items="simItems" :error="simError" />
     <BankEditDialog v-model="editOpen" :q="editing?.q ?? null" :no="editing?.no" @saved="onEdited" />
@@ -309,15 +305,6 @@ function resetFilters() {
 .empty { padding: 40px; text-align: center; color: var(--c-text-4); font-size: 14px; line-height: 1.9; }
 .empty.err { color: var(--c-hard); }
 .small { font-size: 12px; }
-
-.pager { display: flex; justify-content: center; gap: 6px; padding: 8px 0; }
-.pager button {
-  min-width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--c-surface); border: 1px solid var(--c-border);
-  font-size: 13px; color: var(--c-ink);
-}
-.pager button:disabled { color: var(--c-text-4); cursor: default; }
-.pager button.on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
-.ellipsis { padding: 0 6px; display: flex; align-items: center; color: var(--c-text-4); }
 
 @media (max-width: 640px) {
   .filters, .sortbar { padding-left: 14px; padding-right: 14px; }

@@ -68,7 +68,6 @@ class ExamQuestion(Model):
     page: int
     stem: str
     status: str
-    confidence: float
     has_answer: bool
     knowledge: list[str]
 
@@ -173,7 +172,7 @@ def read_exam(job_id: str, _: ConsoleAccount = Depends(can_manage)) -> ExamDetai
                    for i, f in enumerate(job.file_keys or [])],
             usage=summarize(rows) if rows else None,
             questions=[ExamQuestion(id=d.id, no=d.no, type=d.type, score=d.score, page=d.page, stem=d.stem,
-                                    status=d.status, confidence=d.confidence, has_answer=bool(d.answer),
+                                    status=d.status, has_answer=bool(d.answer),
                                     knowledge=[k.get("name", "") for k in (d.knowledge_points or [])])
                        for d in qs])
 

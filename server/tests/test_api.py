@@ -44,7 +44,7 @@ def parsed(client):
     assert r.status_code == 200, r.text
     job = r.json()
     assert job["status"] == "queued" and [s["stage"] for s in job["stages"]] == \
-        ["ocr", "classify", "segment", "knowledge", "difficulty", "dedupe"]
+        ["ocr", "classify", "segment", "agent", "knowledge", "difficulty", "dedupe"]
     return wait_done(client, job["id"])
 
 
@@ -56,7 +56,7 @@ def test_job_completes_with_lite_parser(parsed):
     assert stages["segment"]["note"] == "9 道题（规则）"
     assert stages["knowledge"]["status"] == "skipped"
     assert parsed["meta"]["stage"] == "高中" and parsed["meta"]["subject"] == "数学"
-    assert parsed["questionCount"] == 9 and parsed["reviewCount"] == 0
+    assert parsed["questionCount"] == 9 and "reviewCount" not in parsed
 
 
 def test_questions_and_source(client, parsed):
@@ -84,7 +84,7 @@ def test_edit_merge_split_commit(client, parsed):
     qs = client.get(f"/api/parse-jobs/{job_id}/questions").json()
 
     r = client.patch(f"/api/draft-questions/{qs[3]['id']}", json={"answer": "D", "coef": 0.5})
-    assert r.status_code == 200 and r.json()["confidence"] == 1.0 and r.json()["coef"] == 0.5
+    assert r.status_code == 200 and "confidence" not in r.json() and r.json()["coef"] == 0.5
     assert client.patch(f"/api/draft-questions/{qs[3]['id']}", json={"type": "判断题"}).status_code == 422
 
     # 第一题不能与上一题合并

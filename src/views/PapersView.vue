@@ -2,10 +2,11 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TYPE_ORDER, coefToDiff } from '@/data/mock'
-import { bankApi, type FacetCount, type PaperFacets, type PaperPage, type PaperSummary } from '@/api/bank'
+import { bankApi, type AuditStatus, type FacetCount, type PaperFacets, type PaperPage, type PaperSummary } from '@/api/bank'
 import { fromBank, useBasketStore } from '@/stores/basket'
 import { useAuthStore } from '@/stores/auth'
 import LoadingState from '@/components/LoadingState.vue'
+import Pager from '@/components/Pager.vue'
 import PdfPreviewDialog from '@/components/parse/PdfPreviewDialog.vue'
 
 const route = useRoute()
@@ -82,6 +83,11 @@ watch(() => route.query, load, { immediate: true, deep: true })
 const facetOf = (d: (typeof DIMS)[number]): FacetCount[] => data.value?.facets[d.facet] ?? []
 const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / PAGE_SIZE)))
 
+function goPage(n: number) {
+  setQuery({ page: n > 1 ? n : undefined })
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
 const typeSummary = (p: PaperSummary) =>
   TYPE_ORDER.filter((t) => p.typeCounts[t]).map((t) => `${t.replace('题', '')} ${p.typeCounts[t]}`).join(' · ')
 const tagsOf = (p: PaperSummary) =>
@@ -96,6 +102,18 @@ function previewPdf(p: PaperSummary) {
   pdfPaper.value = p
   pdfOpen.value = true
 }
+
+// 题库巡检：每天在大模型空闲时段抽查一部分题并自动修正
+const audit = ref<AuditStatus | null>(null)
+if (auth.isStaff) bankApi.auditStatus().then((a) => { audit.value = a.enabled ? a : null }, () => {})
+const auditText = computed(() => {
+  const a = audit.value
+  if (!a) return ''
+  const plan = `每日巡检：${a.startHour}–${a.endHour} 时自动抽查 ${a.daily} 道题并修正`
+  if (!a.lastAt) return `${plan}，尚未运行`
+  const day = new Date(a.lastAt).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+  return `${plan} · ${day} 检查 ${a.scanned} 道，修正 ${a.fixed} 道${a.flagged ? `，${a.flagged} 道仍有疑问` : ''}`
+})
 
 // 整卷加入试题篮
 const adding = reactive<Record<string, 'loading' | 'done'>>({})
@@ -147,6 +165,7 @@ async function addPaper(p: PaperSummary) {
       </div>
     </div>
 
+    <p v-if="auditText" class="audit">{{ auditText }}</p>
     <div class="toolbar">
       <span>共 <b class="count">{{ data?.total ?? 0 }}</b> 套试卷</span>
       <span v-if="filters.q" class="kw">关键词「{{ filters.q }}」<button class="btn-link" aria-label="清除关键词" @click="setQuery({ q: undefined })">×</button></span>
@@ -163,11 +182,12 @@ async function addPaper(p: PaperSummary) {
     <div v-else class="card list" :class="{ dim: loading }" :aria-busy="loading">
       <LoadingState v-if="loading" compact label="正在更新试卷…" />
       <div v-for="(p, i) in data?.items" :key="p.id" class="paper-row anim-rise" :style="{ '--i': i }">
-        <span class="tag">{{ p.meta.paperType || '试卷' }}</span>
+        <span class="type"><span class="tag">{{ p.meta.paperType || '试卷' }}</span></span>
         <div class="main">
           <RouterLink :to="`/papers/${p.id}`" class="title">{{ p.title }}</RouterLink>
           <div class="meta">
             <span v-for="t in tagsOf(p)" :key="t">{{ t }}</span>
+            <span>更新于 {{ p.updatedAt.slice(0, 10) }}</span>
           </div>
           <div class="stats">
             <span>{{ p.questionCount }} 题</span>
@@ -178,31 +198,24 @@ async function addPaper(p: PaperSummary) {
           </div>
         </div>
         <div class="ops">
-          <span class="date">{{ p.updatedAt.slice(0, 10) }}</span>
-          <div class="btns">
-            <RouterLink :to="`/papers/${p.id}`" class="op">查看</RouterLink>
-            <button v-if="canPreview(p)" class="op" @click="previewPdf(p)">预览原卷</button>
-            <button class="op primary" :disabled="!!adding[p.id]" @click="addPaper(p)">
-              <LoadingState v-if="adding[p.id] === 'loading'" compact label="正在获取整卷题目…" />
-              <template v-else>{{ adding[p.id] === 'done' ? '已加入试题篮' : '整卷加入试题篮' }}</template>
-            </button>
-          </div>
+          <RouterLink :to="`/papers/${p.id}`" class="op">查看</RouterLink>
+          <button v-if="canPreview(p)" class="op" @click="previewPdf(p)">预览原卷</button>
+          <button class="op primary" :disabled="!!adding[p.id]" @click="addPaper(p)">
+            <LoadingState v-if="adding[p.id] === 'loading'" compact label="正在获取整卷题目…" />
+            <template v-else>{{ adding[p.id] === 'done' ? '已加入试题篮' : '整卷加入试题篮' }}</template>
+          </button>
         </div>
       </div>
     </div>
 
-    <nav v-if="pageCount > 1" class="pager" aria-label="分页">
-      <button
-        v-for="n in pageCount" :key="n" :class="{ on: page === n }" :aria-current="page === n ? 'page' : undefined"
-        @click="setQuery({ page: n > 1 ? n : undefined })"
-      >{{ n }}</button>
-    </nav>
+    <Pager :page="page" :page-count="pageCount" @change="goPage" />
 
     <PdfPreviewDialog v-model="pdfOpen" :job-id="pdfPaper?.id ?? ''" :file-name="pdfPaper?.fileName ?? ''" :file-type="pdfPaper?.fileType" />
   </main>
 </template>
 
 <style scoped>
+.audit { margin: 0; font-size: 12px; color: var(--c-text-4); }
 .crumb { display: flex; gap: 8px; font-size: 13px; color: var(--c-text-4); margin-bottom: -4px; }
 .crumb a { color: var(--c-text-3); }
 .cats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 36px; padding: 0 20px 0 28px; }
@@ -237,18 +250,18 @@ async function addPaper(p: PaperSummary) {
 
 .list { padding: 4px 22px; transition: opacity var(--dur) var(--ease-out); }
 .list.dim { opacity: .55; }
-.paper-row { display: flex; align-items: flex-start; gap: 14px; padding: 16px 0; border-bottom: 1px dashed var(--c-divider); }
+.paper-row { display: flex; align-items: center; gap: 14px; padding: 16px 0; border-bottom: 1px dashed var(--c-divider); }
 .paper-row:last-child { border-bottom: none; }
-.paper-row .tag { flex-shrink: 0; margin-top: 2px; padding: 2px 6px; }
+/* 类型标签占固定宽度，各行标题左对齐 */
+.type { align-self: flex-start; flex: 0 0 68px; margin-top: 1px; }
+.type .tag { display: inline-block; padding: 2px 6px; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .title { font-size: 15px; font-weight: 500; color: var(--c-ink); line-height: 1.5; }
 .title:hover { color: var(--c-primary); }
 .meta, .stats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--c-text-4); }
 .stats { color: var(--c-text-3); }
 .partial { color: var(--c-accent); }
-.ops { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.date { font-size: 12px; color: var(--c-text-4); }
-.btns { display: flex; gap: 8px; }
+.ops { flex-shrink: 0; display: flex; gap: 8px; }
 .op {
   height: 30px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--c-border); background: var(--c-surface);
   font-size: 13px; color: var(--c-text-2); display: inline-flex; align-items: center;
@@ -258,16 +271,11 @@ async function addPaper(p: PaperSummary) {
 .op.primary:hover:not(:disabled) { background: var(--c-primary-soft); }
 .op:disabled { color: var(--c-text-4); border-color: var(--c-border); cursor: default; }
 
-.pager { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
-.pager button {
-  min-width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--c-surface); border: 1px solid var(--c-border);
-  font-size: 13px; color: var(--c-ink);
-}
-.pager button.on { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
-
 @media (max-width: 640px) {
   .list { padding: 4px 14px; }
   .paper-row { flex-wrap: wrap; }
-  .ops { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+  .type { flex-basis: 100%; }
+  .main { flex-basis: 100%; }
+  .ops { width: 100%; flex-wrap: wrap; }
 }
 </style>

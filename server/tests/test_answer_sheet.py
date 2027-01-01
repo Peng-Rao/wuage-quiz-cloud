@@ -240,3 +240,16 @@ async def test_paper_with_answers_is_still_segmented(ai, monkeypatch):
     job = await _run(monkeypatch, "九上物理第9周周练试题答案.docx")
     assert job.answer_sheet is None and _answers(job.id)
     assert "read" not in ai["calls"]
+
+
+async def test_ai_answers_are_replaced_by_the_sheet(ai):
+    paper, sheet = _paper(), _sheet()
+    with SessionLocal() as s:
+        q = s.scalars(select(DraftQuestion).where(DraftQuestion.job_id == paper, DraftQuestion.no == 1)).one()
+        q.answer, q.answer_source, q.analysis, q.analysis_source, q.answer_note = "A", "ai", "AI 讲解", "ai", "两次不一致"
+        s.commit()
+        qid = q.id
+    await answer_sheet.link(sheet, get_settings())
+    with SessionLocal() as s:
+        q = s.get(DraftQuestion, qid)
+        assert (q.answer, q.answer_source, q.answer_note) == ("C", "paper", None) and q.analysis != "AI 讲解"
