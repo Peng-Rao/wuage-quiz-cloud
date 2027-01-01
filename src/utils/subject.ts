@@ -31,7 +31,7 @@ export const optionLabel = (layout: TextLayout, i: number) => (layout === 'en' ?
 /** 题号后的分隔符 */
 export const noSep = (layout: TextLayout) => (layout === 'en' ? '. ' : '．')
 
-/** 选项每行几个：按最长选项的大致宽度（字）排成 4 / 2 / 1 列，与 Word 导出一致 */
+/** 选项分档：按最长选项的大致宽度（字）分为短 4 / 中 2 / 长 1。试卷每行排相应个数；题目卡片短、中都排两列（见 base.css .opt-fixed） */
 export function optionCols(options: string[]): 1 | 2 | 4 {
   const max = Math.max(0, ...options.map(textWidth)) + 2
   return max <= 9 ? 4 : max <= 19 ? 2 : 1

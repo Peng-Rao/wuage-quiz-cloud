@@ -349,8 +349,8 @@ function toBasket() {
               <LazyImg v-for="src in it.question.images" :key="src" :src="src" alt="题目配图" />
             </div>
             <div
-              v-if="it.question.options.length" class="options serif"
-              :class="[`lay-${layout}`, layout !== 'plain' && ['opt-fixed', `cols-${optionCols(it.question.options)}`]]"
+              v-if="it.question.options.length" class="options opt-fixed serif"
+              :class="[`lay-${layout}`, `cols-${optionCols(it.question.options)}`]"
             >
               <span v-for="(o, i) in it.question.options" :key="i"><b>{{ optionLabel(layout, i) }}</b><MathText :text="o" /></span>
             </div>
@@ -446,7 +446,7 @@ function toBasket() {
 .q-stem { font-size: 15px; line-height: 1.8; }
 .no { font-weight: 600; }
 .score { color: var(--c-text-3); font-size: 13px; margin-right: 4px; }
-.options { display: flex; flex-wrap: wrap; gap: 4px 28px; font-size: 15px; line-height: 1.8; padding-left: 1.6em; }
+.options { gap: 4px 28px; font-size: 15px; line-height: 1.8; padding-left: 1.6em; }
 .options b { font-weight: 400; }
 .images img { max-width: 280px; max-height: 200px; }
 .q-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--c-text-4); }

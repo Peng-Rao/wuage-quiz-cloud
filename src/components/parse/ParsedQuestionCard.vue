@@ -165,8 +165,6 @@ watch(() => props.q.answerSource, (src, prev) => {
 .pq-stem { font-size: 15px; line-height: 1.85; color: var(--c-ink); text-wrap: pretty; white-space: pre-line; }
 .figs { display: flex; flex-wrap: wrap; gap: 8px; }
 .figs img { max-width: min(100%, 320px); max-height: 220px; border: 1px solid var(--c-divider); border-radius: var(--r-sm); background: #fff; }
-/* 选项两行两列；较长的选项（cols-1）每行一个 */
-.opts.opt-fixed.opt-fixed.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .opts { gap: 4px 16px; font-size: 14.5px; line-height: 1.7; }
 .opts b { font-weight: 400; }
 .ans { background: var(--c-surface-2); border: 1px solid var(--c-divider); border-radius: var(--r-md); padding: 10px 12px; font-size: 13.5px; line-height: 1.75; }
