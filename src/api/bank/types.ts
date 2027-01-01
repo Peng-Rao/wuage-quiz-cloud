@@ -167,7 +167,7 @@ export interface PaperQuery {
   offset?: number
 }
 
-/** AI 组卷（Demo） */
+/** AI 组卷 */
 export interface ComposeMessage {
   role: 'user' | 'assistant'
   content: string
@@ -214,9 +214,17 @@ export interface ComposeResult {
   /** 需求是否由大模型理解；否则为按关键词匹配 */
   ai: boolean
   model: string | null
+  /** AI 依次做了什么；旧记录没有 */
+  steps?: string[]
   /** 保存到的组卷记录 */
   sessionId?: string | null
 }
+
+/** 组卷接口逐行返回的消息：若干进度，最后是结果或错误 */
+export type ComposeEvent =
+  | { type: 'step'; text: string }
+  | { type: 'result'; result: ComposeResult }
+  | { type: 'error'; message: string }
 
 /** 本人的一条组卷记录 */
 export interface ComposeSessionItem {
@@ -292,8 +300,9 @@ export interface BankApi {
   /** 本卷最近一次 AI 生成答案任务的进度，没有时为 null */
   answerTask(paperId: string): Promise<AnswerTask | null>
   listComposeModels(): Promise<ComposeModels>
-  /** AI 组卷：按学生情况与要求从题库选题并赋分；多轮修改时传入完整对话，整份试卷重新生成 */
-  compose(req: ComposeRequest): Promise<ComposeResult>
+  /** AI 组卷：按学生情况与要求从题库选题并赋分；多轮修改时传入完整对话，只改动要求涉及的部分。
+   *  onStep 接收进度；signal 中止时抛出 AbortError */
+  compose(req: ComposeRequest, onStep?: (text: string) => void, signal?: AbortSignal): Promise<ComposeResult>
   /** 本人的组卷记录，最近使用的在前 */
   listComposeSessions(stage: string, subject: string): Promise<ComposeSessionItem[]>
   getComposeSession(id: string): Promise<ComposeSessionDetail>

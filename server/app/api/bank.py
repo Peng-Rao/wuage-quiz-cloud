@@ -3,15 +3,15 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..bank import (
+from ..bank.library import (
     SORTS, BankFilter, PaperFilter, bank_out, chapter_counts, knowledge_counts, list_papers, paper_detail,
     question_facets, remove_paper, search_questions, sync_meta,
 )
-from ..audit import status as audit_status
-from ..auth import admin, require_subject, staff
-from ..chapters import versions
+from ..bank.audit import status as audit_status
+from ..accounts.auth import admin, require_subject, staff
+from ..bank.chapters import versions
 from ..db import BankQuestion, DraftQuestion, KnowledgeTree, get_session
-from ..knowledge_tree import resolve_kps
+from ..bank.knowledge_tree import resolve_kps
 from ..pipeline.answer import pick_bank_questions
 from ..pipeline.question_agent import ORIGINAL_FIELDS, restore
 from ..schemas import (

@@ -6,7 +6,7 @@ import mimetypes
 from typing import Any
 
 from ..config import Settings
-from ..storage import get_store
+from ..files.storage import get_store
 
 # 模型签名地址的有效期：排队、重试期间都要可用
 URL_EXPIRES_S = 3600

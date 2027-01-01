@@ -8,7 +8,7 @@ import pymupdf
 import pytest
 
 from app.db import ParseJob, SessionLocal
-from app.docx_pages import remap_regions
+from app.cli.docx_pages import remap_regions
 from app.pipeline import docx_pdf, run
 from app.pipeline.docx_pdf import docx_to_pdf, locate_blocks
 from app.pipeline.ir import Block
@@ -140,8 +140,8 @@ def test_libreoffice_converts_and_locates():
 
 
 def test_backfill_existing_docx_job(client, monkeypatch):  # noqa: F811
-    from app import docx_pages
-    from app.storage import get_store
+    from app.cli import docx_pages
+    from app.files.storage import get_store
 
     # 旧版本解析：没有 PDF，题目区域按分页符估算、横向占满整页
     monkeypatch.setattr(run, "docx_to_pdf", lambda data: None)

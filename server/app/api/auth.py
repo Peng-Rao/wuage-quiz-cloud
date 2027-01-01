@@ -8,7 +8,7 @@ from pydantic import Field, field_validator
 from sqlalchemy import case, delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from ..auth import COOKIE, admin, check_origin, current_user, hash_password, staff, token_hash, verify_password
+from ..accounts.auth import COOKIE, admin, check_origin, current_user, hash_password, staff, token_hash, verify_password
 from ..config import get_settings
 from ..db import BankQuestion, ComposeSession, LoginSession, LoginThrottle, ParseJob, SessionLocal, UploadOwner, User, utcnow
 from ..pipeline.classify import ALL_SUBJECTS

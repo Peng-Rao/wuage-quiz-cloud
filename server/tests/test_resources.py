@@ -10,16 +10,16 @@ from fastapi import HTTPException
 from sqlalchemy import event, inspect, select
 from starlette.requests import ClientDisconnect
 
-from app import similar
+from app.bank import similar
 from app.api import files as files_api
-from app.bank import BankFilter, compute_file_hash, search_questions
+from app.bank.library import BankFilter, compute_file_hash, search_questions
 from app.config import get_settings
-from app.compose import compose
+from app.compose.service import compose
 from app.db import BankQuestion, ParseJob, SessionLocal, UploadOwner, User
 from app.pipeline import run as pipeline
 from app.pipeline.files import render_pages
 from app.schemas import ComposeMessage, ComposeRequest
-from app.storage import get_store, new_upload_key
+from app.files.storage import get_store, new_upload_key
 
 from .fixtures import make_exam_pdf
 from .test_api import client  # noqa: F401

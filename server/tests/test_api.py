@@ -163,7 +163,7 @@ def test_broken_pdf_fails_with_message(client):
 
 def test_usage_endpoints(client, parsed, monkeypatch):
     from app.config import get_settings
-    from app.usage import record
+    from app.ai.usage import record
 
     job_id = parsed["id"]
     # 不受本机 .env 中单价配置影响

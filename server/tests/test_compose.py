@@ -9,13 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
-from app.auth import hash_password
-from app.compose import apportion, assign_scores
+from app.accounts.auth import hash_password
+from app.compose.blueprint import Blueprint
+from app.compose.draft import Draft
+from app.compose.selection import apportion, assign_scores
 from app.config import get_settings
 from app.db import BankQuestion, ComposeSession, SessionLocal, User
 from app.main import app
 from app.services import current_school
-from .llm_fakes import mock_llm
+from .llm_fakes import mock_llm, post_compose, tool_call
 
 META = {"title": "组卷测试高二生物卷", "stage": "高中", "subject": "生物", "grade": "高二"}
 ROOT = "必修"
@@ -27,10 +29,11 @@ KPS = {
 }
 
 
-def _q(qtype: str, stem: str, coef: float, kp: str) -> BankQuestion:
+def _q(n: int, qtype: str, stem: str, coef: float, kp: str) -> BankQuestion:
     path = KPS[kp]
     return BankQuestion(
-        id="c" + uuid.uuid4().hex[:20], school_id=current_school(), source_job_id="composejob", source_draft_id=uuid.uuid4().hex,
+        # 编号固定：选题按编号决定先后，随机编号会使结果不稳定
+        id=f"composetest{n:03d}", school_id=current_school(), source_job_id="composejob", source_draft_id=uuid.uuid4().hex,
         type=qtype, score=5, stem=stem, options=[], coef=coef, images=[], meta=META,
         knowledge_points=[{"id": "n-" + kp, "name": path.split(" / ")[-1], "path": path, "inTree": True}],
     )
@@ -46,7 +49,7 @@ def client():
         for i in range(count):
             for kp in KPS:
                 a, b, c = words[n % 20], words[(n * 7 + 3) % 20], words[(n * 13 + 5) % 20]
-                rows.append(_q(qtype, f"{a}与{b}在{c}条件下的变化规律（{n}）", coefs[i], kp))
+                rows.append(_q(n, qtype, f"{a}与{b}在{c}条件下的变化规律（{n}）", coefs[i], kp))
                 n += 1
     with SessionLocal() as s:
         s.add_all(rows)
@@ -60,34 +63,59 @@ def client():
 
 
 @pytest.fixture
-def llm_reply(monkeypatch):
-    """启用大模型；reply(system) 返回蓝图（可按清单中的编号构造）。"""
+def agents(monkeypatch):
+    """启用大模型。main 为主 Agent 依次的回复（工具名, 参数），参数可以是函数 f(发给它的全部文字)；
+    section(题型, 系统提示, 用户消息, 第几步) 为选题 Agent 的回复，默认提交程序初选的题。"""
     s = get_settings()
     monkeypatch.setattr(s, "llm_base_url", "https://llm.test/v1")
     monkeypatch.setattr(s, "llm_api_key", "k")
     monkeypatch.setattr(s, "llm_model", "qwen-test")
-    seen: dict = {}
+    seen: dict = {"main": [], "sections": []}
 
-    def install(reply):
+    def install(main, section=None):
+        queue = list(main)
+        seen.update(main=[], sections=[])
+
         def handler(request: httpx.Request) -> httpx.Response:
             body = json.loads(request.content)
             seen["model"], seen["temperature"] = body["model"], body["temperature"]
-            seen["system"], seen["user"] = body["messages"][0]["content"], body["messages"][1]["content"]
-            content = json.dumps(reply(seen["system"]), ensure_ascii=False)
-            return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+            msgs = body["messages"]
+            system, user = msgs[0]["content"], msgs[1]["content"]
+            if m := re.search(r"挑选其中的(.+?)，共", system):
+                seen["sections"].append((m.group(1), user))
+                out = section and section(m.group(1), system, user, sum(x["role"] == "assistant" for x in msgs))
+                return out if isinstance(out, httpx.Response) else tool_call(*(out or ("submit", {"ids": starred(user)})))
+            seen["system"], seen["user"] = system, user
+            seen["main"].append([str(x.get("content") or "") for x in msgs])
+            step = queue.pop(0)
+            if isinstance(step, httpx.Response):
+                return step
+            name, args = step
+            return tool_call(name, args("\n".join(seen["main"][-1])) if callable(args) else args)
         mock_llm(monkeypatch, handler)
         return seen
     return install
+
+
+def starred(user: str) -> list[str]:
+    return re.findall(r"^\* (q\d+)｜", user, re.M)
+
+
+def listed(user: str) -> list[str]:
+    return re.findall(r"^(q\d+)｜", user, re.M)
 
 
 def code_of(system: str, path: str) -> str:
     return re.search(r"^(k\d+)：" + re.escape(path) + "（", system, re.M).group(1)
 
 
+SUBMIT = ("submit", {"reply": "已按要求组好。"})
+
+
 def _post(client, text="高二学生，期中复习", **kw):
     body = {"stage": "高中", "subject": "生物", "total": 100, "difficulty": 0.45,
             "messages": [{"role": "user", "content": text}], **kw}
-    return client.post("/api/compose", json=body)
+    return post_compose(client, body)
 
 
 def _ids(res: dict) -> list[str]:
@@ -116,6 +144,27 @@ def test_assign_scores_uniform_sections_and_exact_total():
     assert sum(assign_scores([("单选题", qs), ("填空题", fill)], 57).values()) == 57
 
 
+def test_draft_rejects_invalid_edits():
+    def q(i, qtype="单选题", stem=None):
+        return BankQuestion(id=i, type=qtype, coef=0.4, stem=stem or f"{i * 5}完全不同的题干", knowledge_points=[])
+
+    a, b = q("甲"), q("乙")
+    draft = Draft(Blueprint("卷", 20, 0.4, {"单选题": 2}), [("单选题", [a, b])])
+    for no, new in ((1, q("丙", "填空题")), (1, b), (1, q("丁", stem=b.stem)), (3, q("戊"))):
+        with pytest.raises(ValueError):
+            draft.replace(no, new)
+    draft.replace(1, q("己"))
+    assert [x.id for x in draft.questions] == ["己", "乙"] and sum(draft.scores.values()) == 20
+    draft.set_scores({2: 15})
+    assert draft.scores == {"己": 5, "乙": 15}
+    for fixed, total in (({2: 20}, None), ({1: 5, 2: 5}, None), ({}, 1)):
+        with pytest.raises(ValueError):
+            draft.set_scores(fixed, total)
+    assert draft.bp.total == 20 and sum(draft.scores.values()) == 20
+    with pytest.raises(ValueError):
+        draft.remove([1, 2])
+
+
 def test_compose_without_llm_uses_keywords(client):
     r = _post(client, "高二学生，细胞呼吸比较薄弱，期中复习")
     assert r.status_code == 200, r.text
@@ -137,39 +186,149 @@ def test_compose_without_llm_uses_keywords(client):
         assert coefs == sorted(coefs)  # 大题内由易到难
 
 
-def test_compose_with_llm_blueprint(client, llm_reply):
-    seen = llm_reply(lambda system: {
-        "reply": "侧重光合作用，适当降低难度。", "title": "光合作用专项", "total": 60, "difficulty": 0.3,
-        "sections": [{"type": "单选题", "count": 5}, {"type": "解答题", "count": 2}, {"type": "多选题", "count": 3}],
-        "focus": [{"id": code_of(system, KPS["photo"]), "weight": 3}, {"id": "k999", "weight": 2}],
-        "avoid": [code_of(system, KPS["gene"])],
-    })
+def test_agent_plans_and_sections_pick_in_parallel(client, agents):
+    seen = agents([
+        ("plan", lambda text: {
+            "title": "光合作用专项", "total": 60, "difficulty": 0.3,
+            "sections": [{"type": "单选题", "count": 5, "requirement": "以基础题为主"}, {"type": "解答题", "count": 2},
+                         {"type": "多选题", "count": 3}],
+            "focus": [{"id": code_of(text, KPS["photo"]), "weight": 3}, {"id": "k999", "weight": 2}],
+            "avoid": [code_of(text, KPS["gene"])]}),
+        ("submit", {"reply": "侧重光合作用，适当降低难度。"}),
+    ])
     r = _post(client, "光合作用专项，简单一点，满分 60")
     assert r.status_code == 200, r.text
     res = r.json()
     assert "光合作用（" in seen["system"] and "细胞代谢（" in seen["system"]  # 清单含上级知识点
     assert f"{ROOT}（" not in seen["system"]  # 不含最顶层模块
-    assert "总分 100 分" in seen["user"] and "老师：光合作用专项" in seen["user"]
+    assert "总分 100 分" in seen["user"] and "老师：光合作用专项" in seen["user"] and "（还没有）" in seen["user"]
     assert res["ai"] is True and res["title"] == "光合作用专项" and res["reply"].startswith("侧重光合作用")
     assert res["total"] == 60 and res["difficulty"] == 0.3
     # 题库中没有多选题，该题型被忽略；不存在的编号被忽略
     assert [(sec["type"], len(sec["items"])) for sec in res["sections"]] == [("单选题", 5), ("解答题", 2)]
     assert [(f["name"], f["weight"], f["count"]) for f in res["focus"]] == [("光合作用", 3, 7)]
     assert sum(it["score"] for sec in res["sections"] for it in sec["items"]) == 60
+    # 每个大题一个选题 Agent，各自收到对本大题的要求
+    assert sorted(t for t, _ in seen["sections"]) == ["单选题", "解答题"]
+    assert "以基础题为主" in dict(seen["sections"])["单选题"]
+    assert res["steps"][0] == "正在理解要求" and any(x.startswith("单选题：已选好 5 道") for x in res["steps"])
 
 
-def test_compose_avoid_and_gaps(client, llm_reply):
-    llm_reply(lambda system: {
+def test_section_agent_replaces_initial_picks(client, agents):
+    chosen: dict = {}
+
+    def section(qtype, system, user, step):
+        if qtype != "单选题":
+            return None
+        first, others = starred(user), listed(user)
+        if step == 0:  # 数量不对：退回重新提交
+            return "submit", {"ids": first[:2]}
+        chosen["ids"] = [others[0], *first[1:]]
+        return "submit", {"ids": chosen["ids"], "note": "换掉了一道"}
+
+    seen = agents([("plan", {"sections": [{"type": "单选题", "count": 4}, {"type": "解答题", "count": 2}]}), SUBMIT], section)
+    res = _post(client).json()
+    assert [len(sec["items"]) for sec in res["sections"]] == [4, 2]
+    table = seen["main"][-1][-1]
+    assert all(f"{c}｜" in table for c in chosen["ids"]) and "换掉了一道" in table
+    assert any("替换了初选中的 1 道" in x for x in res["steps"])
+
+
+def test_section_agent_failure_keeps_initial_picks(client, agents):
+    agents([("plan", {"sections": [{"type": "单选题", "count": 4}, {"type": "解答题", "count": 2}]}), SUBMIT],
+           lambda qtype, *_: httpx.Response(400, json={"error": {"message": "bad"}}) if qtype == "单选题" else None)
+    res = _post(client).json()
+    assert res["ai"] is True and [len(sec["items"]) for sec in res["sections"]] == [4, 2]
+    assert any(x.startswith("单选题：已按程序初选") for x in res["steps"])
+
+
+def test_compose_avoid_and_gaps(client, agents):
+    agents([("plan", lambda text: {
         "sections": [{"type": "解答题", "count": 8}],
-        "focus": [{"id": code_of(system, KPS["resp"]), "weight": 2}],
-        "avoid": [code_of(system, KPS["gene"])],
-    })
+        "focus": [{"id": code_of(text, KPS["resp"]), "weight": 2}],
+        "avoid": [code_of(text, KPS["gene"])],
+    }), SUBMIT])
     res = _post(client, "只要解答题，不考遗传").json()
     kps = {it["question"]["knowledgePoints"][0]["name"] for sec in res["sections"] for it in sec["items"]}
     assert "基因的分离定律" not in kps
     # 细胞呼吸的解答题只有 4 道，其余从光合作用补充
     assert len(_ids(res)) == 8
     assert any("有 4 道从其他知识点补充" in g for g in res["gaps"])
+
+
+def _follow(client, first: dict, text: str, **kw):
+    return post_compose(client, {
+        "stage": "高中", "subject": "生物", "total": first["total"], "difficulty": first["difficulty"], "sessionId": first["sessionId"],
+        "messages": [{"role": "user", "content": "期中复习"}, {"role": "assistant", "content": first["reply"]},
+                     {"role": "user", "content": text}], **kw})
+
+
+def _first(client, agents) -> dict:
+    agents([("plan", {"sections": [{"type": "单选题", "count": 5}, {"type": "解答题", "count": 3}]}), SUBMIT])
+    return _post(client).json()
+
+
+def _scores(res: dict) -> list[int]:
+    return [it["score"] for sec in res["sections"] for it in sec["items"]]
+
+
+def test_follow_up_edits_only_what_is_asked(client, agents):
+    first = _first(client, agents)
+    seen = agents([
+        ("search", {"type": "单选题", "max_difficulty": 0.4}),
+        ("replace", lambda text: {"no": 2, "id": listed(text)[-1]}),
+        ("set_scores", {"items": [{"no": 8, "score": 30}]}),
+        ("submit", {"reply": "第 2 题换成了 q3。"}),  # 说明中出现编号：退回
+        ("submit", {"reply": "第 2 题已更换，第 8 题改为 30 分。"}),
+    ])
+    res = _follow(client, first, "第 2 题换一道，第 8 题 30 分").json()
+    assert "第 2 题" in seen["user"] and "老师：第 2 题换一道" in seen["user"]
+    before, after = _ids(first), _ids(res)
+    assert [i for i, (a, b) in enumerate(zip(before, after), 1) if a != b] == [2]  # 其余题不变，题号不变
+    assert _scores(res)[7] == 30 and sum(_scores(res)) == 100
+    assert res["reply"] == "第 2 题已更换，第 8 题改为 30 分。" and not seen["sections"]
+    assert any(x.startswith("更换第 2 题") for x in res["steps"])
+    assert client.get(f"/api/compose/sessions/{first['sessionId']}").json()["result"]["steps"] == res["steps"]
+
+
+def test_follow_up_add_remove_and_total(client, agents):
+    first = _first(client, agents)
+    seen = agents([
+        ("remove", {"nos": [1, 2]}),
+        ("remove", {"nos": [99]}),
+        ("search", {"type": "解答题"}),
+        ("add", lambda text: {"ids": [listed(text)[-1]]}),
+        ("set_scores", {"total": 80}),
+        SUBMIT,
+    ])
+    res = _follow(client, first, "删掉前两题，加一道解答题", total=80).json()
+    assert "总分设置改为 80 分" in seen["user"]
+    assert "没有第 99 题" in seen["main"][2][-1]
+    assert [(sec["type"], len(sec["items"])) for sec in res["sections"]] == [("单选题", 3), ("解答题", 4)]
+    assert res["total"] == 80 == sum(_scores(res))
+    assert not any("少于要求" in g for g in res["gaps"])
+
+
+def test_search_reports_wider_range_and_is_limited(client, agents):
+    first = _first(client, agents)
+    seen = agents([("search", {"type": "单选题", "min_difficulty": 0.9})] * 9 + [SUBMIT])
+    res = _follow(client, first, "换一道很难的题").json()
+    assert "不限难度时有 13 道" in seen["main"][1][-1] and "检索次数已用完" in seen["main"][-1][-1]
+    assert _ids(res) == _ids(first) and not any("检索" in x for x in res["steps"])
+
+
+def test_follow_up_failure_keeps_paper(client, agents):
+    first = _first(client, agents)
+    agents([("remove", {"nos": [1]}), httpx.Response(400, json={"error": {"message": "bad"}})])
+    res = _follow(client, first, "删掉第 1 题").json()
+    assert "没有修改试卷" in res["reply"]
+    assert (_ids(res), _scores(res)) == (_ids(first), _scores(first))
+
+
+def test_failure_after_plan_keeps_planned_paper(client, agents):
+    agents([("plan", {"sections": [{"type": "单选题", "count": 3}]}), httpx.Response(400, json={"error": {"message": "bad"}})])
+    res = _post(client).json()
+    assert res["ai"] is True and len(_ids(res)) == 3 and "没有做最后检查" in res["reply"]
 
 
 def test_compose_llm_failure_falls_back(client, monkeypatch):
@@ -184,8 +343,27 @@ def test_compose_llm_failure_falls_back(client, monkeypatch):
     assert [f["name"] for f in res["focus"]] == ["光合作用"]
 
 
-def test_compose_model_selection(client, llm_reply, monkeypatch):
-    seen = llm_reply(lambda _: {"sections": [{"type": "单选题", "count": 2}]})
+def test_compose_stream_reports_progress(client, agents):
+    def lines(**kw):
+        body = {"stage": "高中", "subject": "生物", "messages": [{"role": "user", "content": "期中复习"}], **kw}
+        with client.stream("POST", "/api/compose/stream", json=body) as r:
+            return r.status_code, [json.loads(x) for x in r.iter_lines() if x.strip()]
+
+    agents([("plan", {"sections": [{"type": "单选题", "count": 3}]}), SUBMIT])
+    status, events = lines()
+    assert status == 200 and [e["type"] for e in events[-2:]] == ["step", "result"]
+    result = events[-1]["result"]
+    assert [e["text"] for e in events[:-1]] == result["steps"]
+    assert client.get(f"/api/compose/sessions/{result['sessionId']}").status_code == 200
+
+    status, events = lines(subject="科学", stage="小学")
+    assert events[-1]["type"] == "error" and "还没有小学科学的题目" in events[-1]["message"]
+    assert lines(sessionId="missing")[0] == 404
+
+
+def test_compose_model_selection(client, agents, monkeypatch):
+    plan = ("plan", {"sections": [{"type": "单选题", "count": 2}]})
+    seen = agents([plan, SUBMIT] * 3)
     settings = get_settings()
     monkeypatch.setattr(settings, "llm_extra_body", {"temperature": 0.2})
     monkeypatch.setattr(settings, "compose_models", {"kimi-test": {"temperature": 1.0}, "qwen-test": {}})
@@ -220,9 +398,9 @@ def test_compose_without_knowledge_points_warns(client):
 
 
 def test_compose_errors(client):
-    r = client.post("/api/compose", json={"stage": "小学", "subject": "科学", "messages": [{"role": "user", "content": "出卷"}]})
+    r = post_compose(client, {"stage": "小学", "subject": "科学", "messages": [{"role": "user", "content": "出卷"}]})
     assert r.status_code == 400 and "还没有小学科学的题目" in r.json()["message"]
-    assert client.post("/api/compose", json={"stage": "高中", "subject": "生物", "messages": []}).status_code == 422
+    assert post_compose(client, {"stage": "高中", "subject": "生物", "messages": []}).status_code == 422
 
 
 # ---------------- 组卷记录 ----------------
@@ -247,7 +425,7 @@ def test_compose_sessions_are_saved_and_resumed(client):
     history = [{"role": "user", "content": "高二学生，细胞呼吸比较薄弱，期中复习"},
                {"role": "assistant", "content": first.json()["reply"]},
                {"role": "user", "content": "总分改成 80 分"}]
-    second = client.post("/api/compose", json={"stage": "高中", "subject": "生物", "total": 80, "difficulty": 0.45,
+    second = post_compose(client, {"stage": "高中", "subject": "生物", "total": 80, "difficulty": 0.45,
                                                "messages": history, "sessionId": sid})
     assert second.status_code == 200, second.text
     assert second.json()["sessionId"] == sid
@@ -291,11 +469,11 @@ def test_compose_sessions_are_private_and_removed_with_user(client):
     assert leader.get(f"/api/compose/sessions/{admin_sid}").status_code == 404
     assert leader.patch(f"/api/compose/sessions/{admin_sid}", json={"title": "x"}).status_code == 404
     assert leader.delete(f"/api/compose/sessions/{admin_sid}").status_code == 404
-    r = leader.post("/api/compose", json={"stage": "高中", "subject": "生物", "total": 100, "difficulty": 0.45,
+    r = post_compose(leader, {"stage": "高中", "subject": "生物", "total": 100, "difficulty": 0.45,
                                           "messages": [{"role": "user", "content": "继续"}], "sessionId": admin_sid})
     assert r.status_code == 404
 
-    own = leader.post("/api/compose", json={"stage": "高中", "subject": "生物", "total": 100, "difficulty": 0.45,
+    own = post_compose(leader, {"stage": "高中", "subject": "生物", "total": 100, "difficulty": 0.45,
                                             "messages": [{"role": "user", "content": "基础练习"}]})
     assert own.status_code == 200, own.text
     leader_sid = own.json()["sessionId"]

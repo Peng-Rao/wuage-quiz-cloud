@@ -7,21 +7,21 @@ from typing import Any
 
 from sqlalchemy import delete
 
-from .. import ai_status
+from ..ai import status as ai_status
 from ..config import get_settings
 from ..db import DraftQuestion, ParseBlock, ParseJob, SessionLocal
-from ..bank import auto_commit
-from ..similar import dedupe_job
-from ..storage import ObjectStore, get_store
-from ..usage import current_job
+from ..bank.library import auto_commit
+from ..bank.similar import dedupe_job
+from ..files.storage import ObjectStore, get_store
+from ..ai.usage import current_job
 from . import answer_sheet, difficulty, question_agent, structure_agent
 from .classify import classify
 from .docx_pdf import docx_to_pdf, locate_blocks
-from ..original_pdf import cache_key as original_cache_key
+from ..files.original_pdf import cache_key as original_cache_key
 from .files import normalize, pdf_page_count, render_pages
 from .knowledge import tag_job
 from .ir import Block
-from .llm import LLMError
+from ..ai.llm import LLMError
 from .parsers.router import AllParsersFailed, build_parser, parse_with_fallback
 from .segment import segment, units_from_blocks
 from .vision import page_input

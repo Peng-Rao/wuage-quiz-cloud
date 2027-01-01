@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { JobListItem } from '@/api/parse'
 import { STAGE_SHORT, STATUS_LABELS, failureText, statusLabel } from '@/utils/stages'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { computed } from 'vue'
 import type { JobFilter } from '@/stores/parseJob'
 

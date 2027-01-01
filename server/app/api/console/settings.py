@@ -10,8 +10,8 @@ from langchain_core.messages import HumanMessage
 
 from ... import runtime_settings
 from ...config import Settings, get_settings
-from ...pipeline import llm
-from ...console import audit, require
+from ...ai import llm
+from ...accounts.console import audit, require
 from ...db import ConsoleAccount, SessionLocal
 from ...schemas import Model
 

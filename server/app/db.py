@@ -295,7 +295,7 @@ class BankQuestion(Base):
     answer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 最近一次 Agent 修改的记录，结构同 DraftQuestion.agent
     agent: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
-    # 最近一次巡检（或入库前已由 Agent 核对）的时间，见 app/audit.py
+    # 最近一次巡检（或入库前已由 Agent 核对）的时间，见 app/bank/audit.py
     audited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     knowledge_points: Mapped[list[Any]] = mapped_column(JSON, default=list)
     coef: Mapped[float] = mapped_column(Float)
@@ -457,7 +457,7 @@ def add_missing_columns(eng=None) -> list[str]:  # noqa: ANN001
 
 
 def _update_search_text(mapper, connection, target):
-    from .similar import SEARCH_TEXT_MAX_CHARS, normalize, question_text
+    from .bank.similar import SEARCH_TEXT_MAX_CHARS, normalize, question_text
     state = inspect(target)
     if (state.pending or target.search_text is None or state.attrs.stem.history.has_changes()
             or state.attrs.options.history.has_changes()):
@@ -492,6 +492,6 @@ def init_db() -> None:
 
 def get_session(request: Request) -> Iterator[Session]:
     with SessionLocal() as s:
-        from .auth import scope_session
+        from .accounts.auth import scope_session
         scope_session(s, request.state.user)
         yield s

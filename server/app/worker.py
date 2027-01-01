@@ -69,10 +69,10 @@ async def run_task(kind: str, job_id: str) -> None:
     elif kind == "knowledge":
         await run_knowledge_task(job_id)
     elif kind == "eval":
-        from .evaluation import run_eval
+        from .pipeline.evaluation import run_eval
         await run_eval(job_id)
     elif kind == "audit":
-        from .audit import run_audit
+        from .bank.audit import run_audit
         await run_audit()
     else:
         await run_job_safely(job_id)
@@ -376,7 +376,7 @@ PRICE_CHECK_INTERVAL = 3600
 
 async def price_refresh_loop() -> None:
     """定时抓取模型单价写入 model_price，并为当时还没有单价的调用补算费用；失败只记日志，下次再试。"""
-    from .pricing import backfill, claim_refresh, refresh
+    from .ai.pricing import backfill, claim_refresh, refresh
 
     while True:
         try:
@@ -394,13 +394,13 @@ async def price_refresh_loop() -> None:
         await asyncio.sleep(PRICE_CHECK_INTERVAL)
 
 
-# 检查是否到了题库巡检的时间（每天一次，时段见 app/audit.py）
+# 检查是否到了题库巡检的时间（每天一次，时段见 app/bank/audit.py）
 AUDIT_CHECK_INTERVAL = 600
 
 
 async def audit_loop() -> None:
     """每天在大模型空闲时段把题库巡检排入队列；多个网页服务进程由数据库中的日期去重。"""
-    from .audit import claim
+    from .bank.audit import claim
     from .runtime_settings import sync
 
     while True:

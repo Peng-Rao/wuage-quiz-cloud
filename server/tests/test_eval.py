@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from app.evaluation import fit_calibration, match
+from app.pipeline.evaluation import fit_calibration, match
 from app.pipeline import difficulty
 
 from .fixtures import make_exam_pdf

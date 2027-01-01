@@ -8,16 +8,16 @@ import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from ..auth import staff
+from ..accounts.auth import staff
 from ..db import BankQuestion, UploadOwner, User, get_session
 from ..services import get_job
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from ..config import get_settings
-from ..original_pdf import NoOriginal, original_pdf
+from ..files.original_pdf import NoOriginal, original_pdf
 from ..pipeline.files import kind_of
 from ..schemas import UploadRequest, UploadTicket
-from ..storage import LocalStore, get_store, new_upload_key
+from ..files.storage import LocalStore, get_store, new_upload_key
 
 router = APIRouter()
 

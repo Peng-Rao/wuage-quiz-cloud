@@ -11,8 +11,8 @@ from collections.abc import Callable
 from pydantic import BaseModel, Field
 
 from ..config import Settings
-from .agent import Tool, ToolResult, run_agent
-from .llm import LLMError
+from ..ai.agent import Tool, ToolResult, run_agent
+from ..ai.llm import LLMError
 from .segment import QTYPES, BuildFn, Question, ReviewFn, Unit
 
 log = logging.getLogger(__name__)

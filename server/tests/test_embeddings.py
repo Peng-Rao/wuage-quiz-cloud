@@ -1,10 +1,10 @@
 import pytest
 from sqlalchemy import text
 
-from app import similar
+from app.bank import similar
 from app.config import Settings
-from app.embedding_backfill import migrate
-from app.embedding_backfill import backfill
+from app.cli.embedding_backfill import migrate
+from app.cli.embedding_backfill import backfill
 from app.db import BankQuestion, SessionLocal
 
 
@@ -44,7 +44,7 @@ def test_migration_preserves_vectors_and_json_null(scratch_engine):
 
 
 async def test_backfill_is_scoped_and_idempotent(monkeypatch):
-    from app import embedding_backfill
+    from app.cli import embedding_backfill
     import uuid
 
     school = uuid.uuid4().hex

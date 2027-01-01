@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, type Overview } from '@/api/admin'
 import { useConsoleStore } from '@/stores/console'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { formatCost, formatTokens } from '@/utils/usage'
 import { EXAM_STATUS } from './labels'
 

@@ -24,13 +24,11 @@
       "@/*": [
         "./src/*"
       ]
-    },
-    "resolveJsonModule": true
+    }
   },
   "include": [
     "src/**/*.ts",
     "src/**/*.vue",
-    "env.d.ts",
-    "server/app/data/knowledge/*.json"
+    "env.d.ts"
   ]
 }

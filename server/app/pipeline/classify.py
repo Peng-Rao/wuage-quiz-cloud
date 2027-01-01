@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..config import Settings
 from ..schemas import PaperMeta
-from .llm import LLMError, prompt, structured
+from ..ai.llm import LLMError, prompt, structured
 
 log = logging.getLogger(__name__)
 

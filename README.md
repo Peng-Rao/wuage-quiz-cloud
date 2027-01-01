@@ -29,7 +29,7 @@ Teachers upload a PDF, Word file or phone photo of an exam paper. The system spl
 | **What** | A production system built for K-12 schools in Xiamen, China: it turns exam papers into a structured, searchable question bank shared by teachers |
 | **My role** | Sole developer: product design, AI pipeline, backend, frontend, DevOps |
 | **Timeline** | About 5 weeks from first commit to production, with automated deployment |
-| **Scale of code** | ~11.6k lines of Python (FastAPI), ~10.9k lines of Vue/TypeScript, **259 backend tests** on real PostgreSQL and Redis in CI |
+| **Scale of code** | ~11.6k lines of Python (FastAPI), ~10.9k lines of Vue/TypeScript, **519 backend tests** on real PostgreSQL and Redis in CI |
 | **AI surface** | Exam classification, question segmentation, knowledge-point tagging, difficulty estimation, answer generation (text and vision), semantic duplicate detection, AI paper assembly |
 | **Core idea** | The LLM is one signal that gets checked, not the source of truth. Rules, validation and teacher review sit around every model call, so the system stays accurate, low-cost and auditable |
 
@@ -68,7 +68,7 @@ The bank can be browsed three ways. **Chapter trees** come from the textbook edi
 
 ### 3 · AI paper assembly
 
-The teacher describes the class in plain language, for example "Grade 10, weak on functions and trigonometry, midterm review, medium difficulty". The LLM turns that into a **blueprint**: knowledge points × question types × difficulty × counts. A **deterministic solver** then picks real questions from the bank and assigns scores so the total is exact. Teachers can refine over several turns ("make it easier", "two more proof questions").
+The teacher describes the class in plain language, for example "Grade 10, weak on functions and trigonometry, midterm review, medium difficulty". A lead agent turns that into a **blueprint** (knowledge points × question types × difficulty × counts), and one agent per section picks questions **in parallel** while the page streams progress. Follow-ups ("swap question 12", "two more proof questions") change only what was asked. Every question comes from the bank and the total is always exact.
 
 ### 4 · Paper editor → native Word export
 
@@ -96,7 +96,7 @@ flowchart LR
     subgraph App["FastAPI app"]
         API[REST + SSE API]
         AUTH["Auth & row-level scoping<br/>(SQLAlchemy loader criteria)"]
-        COMPOSE["Paper-assembly solver"]
+        COMPOSE["Paper-assembly agents"]
     end
 
     subgraph Workers["Workers (scale horizontally)"]
@@ -144,15 +144,15 @@ During segmentation the model never retypes a question. It receives numbered **l
 
 When the rule segmenter and the LLM grouping disagree, numbering has gaps or a choice question lacks options, a **structure agent** reads the source units and page images and reassigns units. A **question agent** then handles each question: it typesets formulas as LaTeX, puts sub-questions on their own lines, solves the problem and writes an explanation (idea, steps, common mistakes). It can look at the original page and use a calculator. Submissions pass a programmatic check, and any difference in numbers, operators or wording is sent back. Without a printed answer, a second blind solution has to agree. Printed answers are never replaced; a disagreement only adds a note. The text before refinement is kept and can be restored. ([`question_agent.py`](server/app/pipeline/question_agent.py), [`structure_agent.py`](server/app/pipeline/structure_agent.py), [`typeset.py`](server/app/pipeline/typeset.py))
 
-Usable questions are committed automatically, with no per-question confidence review. A **daily audit** maintains the bank instead: in the LLM's off-peak hours it samples questions, doubtful answers first, and lets the agent re-check and fix them. Questions a teacher reviewed or edited only get layout fixes. ([`audit.py`](server/app/audit.py))
+Usable questions are committed automatically, with no per-question confidence review. A **daily audit** maintains the bank instead: in the LLM's off-peak hours it samples questions, doubtful answers first, and lets the agent re-check and fix them. Questions a teacher reviewed or edited only get layout fixes. ([`audit.py`](server/app/bank/audit.py))
 
 ### 3. Constrained generation for knowledge tagging
 
 Knowledge points must come from a curated tree. Small trees go into the prompt whole. For large trees the system first retrieves candidates and lets the model choose among them. Tags that aren't in the tree are kept but marked as such. Difficulty is estimated **in the same call** to save tokens, then blended with a position-based prior (`0.7 × LLM + 0.3 × baseline`). ([`knowledge.py`](server/app/pipeline/knowledge.py), [`difficulty.py`](server/app/pipeline/difficulty.py))
 
-### 4. "LLM plans, algorithm solves" for paper assembly
+### 4. "Agents decide, code enforces" for paper assembly
 
-Letting an LLM pick questions directly fails in predictable ways: wrong totals, invented IDs, banks too large for the context window, results that can't be reproduced. So the LLM makes **one** call to turn the request into a validated blueprint. A greedy solver then selects real questions (covering knowledge points, matching target difficulty, avoiding duplicates) and assigns scores from exam-style templates, scaled so the **total is always exact**. If the bank runs short, the gap is reported instead of hidden. I wrote the trade-off analysis in [`docs/ai-paper-assembly.md`](docs/ai-paper-assembly.md). ([`compose.py`](server/app/compose.py))
+Letting an LLM pick questions directly fails in predictable ways: wrong totals, invented IDs, banks too large for the context window, results that can't be reproduced. So agents work only through tools on a paper draft. A greedy pass makes the first selection from the blueprint (covering knowledge points, matching target difficulty, avoiding duplicates), section agents adjust it from a shortlist, and the lead agent reviews the whole paper, swapping questions or changing scores. Questions are referenced by short codes, so invented ones are rejected; code handles de-duplication and scoring, so the **total is always exact**. If an agent fails, its section keeps the first selection; if the bank runs short, the gap is reported instead of hidden. I wrote the trade-off analysis in [`docs/ai-paper-assembly.md`](docs/ai-paper-assembly.md). ([`compose/`](server/app/compose/))
 
 ### 5. An evaluation harness and model calibration
 
@@ -160,11 +160,11 @@ Any paper a teacher has reviewed can be saved as a **gold sample**. One click re
 
 `split precision/recall · type accuracy · option accuracy · answer accuracy · knowledge top-3 hit & recall · difficulty MAE · metadata accuracy`
 
-The harness also fits a **linear calibration** (`y = a·x + b`) from teacher-adjusted difficulties back onto model output, showing MAE before and after. An admin can apply it with one click. This makes prompt and model changes measurable regressions instead of guesswork. ([`evaluation.py`](server/app/evaluation.py))
+The harness also fits a **linear calibration** (`y = a·x + b`) from teacher-adjusted difficulties back onto model output, showing MAE before and after. An admin can apply it with one click. This makes prompt and model changes measurable regressions instead of guesswork. ([`evaluation.py`](server/app/pipeline/evaluation.py))
 
 ### 6. Cost tracking for every call
 
-Every LLM and OCR call is recorded, failures included, with tokens, cached tokens, latency, purpose and subject. Cost is computed **at query time** from versioned prices that are **scraped daily** from vendor pricing pages (Tencent TokenHub, Alibaba Bailian, OpenRouter). Prices can be corrected afterwards and history recalculates. The dashboard shows cost per paper, per question, per pipeline stage and per model. ([`usage.py`](server/app/usage.py), [`pricing.py`](server/app/pricing.py))
+Every LLM and OCR call is recorded, failures included, with tokens, cached tokens, latency, purpose and subject. Cost is computed **at query time** from versioned prices that are **scraped daily** from vendor pricing pages (Tencent TokenHub, Alibaba Bailian, OpenRouter). Prices can be corrected afterwards and history recalculates. The dashboard shows cost per paper, per question, per pipeline stage and per model. ([`usage.py`](server/app/ai/usage.py), [`pricing.py`](server/app/ai/pricing.py))
 
 ### 7. Graceful degradation
 
@@ -172,7 +172,7 @@ Every AI component is optional. Without a MinerU token the system uses local par
 
 ### 8. Hybrid semantic duplicate detection
 
-Similar questions are retrieved in two ways at once: **pgvector HNSW** for embeddings and **pg_trgm** for text. The results are then re-ranked with a blended score. For high-dimensional multimodal embeddings (4096-d, above HNSW's 2000-d limit), the index uses **binary-quantized vectors** (Hamming distance) and re-ranks by the original cosine similarity. Embedding providers can be swapped: OpenAI-compatible, Tencent multimodal, or local Hugging Face models. ([`similar.py`](server/app/similar.py))
+Similar questions are retrieved in two ways at once: **pgvector HNSW** for embeddings and **pg_trgm** for text. The results are then re-ranked with a blended score. For high-dimensional multimodal embeddings (4096-d, above HNSW's 2000-d limit), the index uses **binary-quantized vectors** (Hamming distance) and re-ranks by the original cosine similarity. Embedding providers can be swapped: OpenAI-compatible, Tencent multimodal, or local Hugging Face models. ([`similar.py`](server/app/bank/similar.py))
 
 ### 9. Math stays correct end to end
 
@@ -186,7 +186,7 @@ Similar questions are retrieved in two ways at once: **pgvector HNSW** for embed
 ## Engineering highlights
 
 - **Distributed task queue on Redis Streams.** Consumer groups with deduplication, lease renewal, `XAUTOCLAIM` takeover of tasks from dead workers, re-queueing on startup, and handing tasks back on graceful shutdown. Workers scale with `docker compose up --scale worker=N`. ([`worker.py`](server/app/worker.py))
-- **Row-level authorization in the ORM.** Every request's database session has `with_loader_criteria` rules attached. A teacher can only load questions assigned to them and approved, and a subject leader only their own subjects, **including in aggregates and counts**. One query can't forget the permission check. ([`auth.py`](server/app/auth.py))
+- **Row-level authorization in the ORM.** Every request's database session has `with_loader_criteria` rules attached. A teacher can only load questions assigned to them and approved, and a subject leader only their own subjects, **including in aggregates and counts**. One query can't forget the permission check. ([`auth.py`](server/app/accounts/auth.py))
 - **Security basics.** scrypt with a per-user salt, HttpOnly SameSite cookies, only hashed session tokens stored server-side, login rate limiting by account and IP, and all sessions revoked when a role or password changes.
 - **Pluggable object storage.** Local disk, Tencent COS or Alibaba OSS, with browser direct upload via pre-signed URLs and a migration tool between backends.
 - **CI/CD with automatic rollback.** CI runs type-check and build, Ruff, pytest against real PostgreSQL+pgvector and Redis, then builds the Docker image and smoke-tests the Compose stack. On `main`, the deploy workflow pushes the image and SSHes into the server. There it **backs up the database, switches containers, waits for health checks, and rolls back to the previous image and commit if they fail**. ([`deploy.sh`](deploy/deploy.sh))
@@ -203,7 +203,7 @@ Similar questions are retrieved in two ways at once: **pgvector HNSW** for embed
 | Data | PostgreSQL 17 + pgvector (HNSW) + pg_trgm, Redis 8 (Streams) |
 | AI | OpenAI-compatible chat API (DeepSeek, Qwen, Tencent TokenHub), vision models, MinerU OCR, text and multimodal embeddings, optional local `sentence-transformers` |
 | Infra | Docker (multi-stage, multi-arch), Docker Compose, GitHub Actions, Tencent COS / Alibaba OSS |
-| Quality | pytest (259 tests), respx (HTTP mocking), fakeredis, Ruff, vue-tsc |
+| Quality | pytest (519 tests), respx (HTTP mocking), fakeredis, Ruff, vue-tsc |
 
 ---
 
@@ -212,7 +212,7 @@ Similar questions are retrieved in two ways at once: **pgvector HNSW** for embed
 ```bash
 cp server/.env.example server/.env        # optional: MinerU token, LLM endpoint & key
 docker compose up -d --build              # app + worker + PostgreSQL + Redis → http://localhost:8000
-docker compose exec app python -m app.create_admin admin   # create the first admin (password prompted)
+docker compose exec app python -m app.cli.create_admin admin   # create the first admin (password prompted)
 ```
 
 The app runs **without any API keys** (local parsing and rule-based segmentation). Add `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` in `server/.env` to turn on the AI features.
@@ -238,20 +238,22 @@ Full guide (production, HTTPS, object storage, backups, auto-deploy): **[docs/de
 
 ```
 ├── src/                      # Vue 3 frontend
-│   ├── views/                #   pages: pick, compose, papers, editor, upload/review, users, cost, eval
-│   ├── components/           #   question cards, review panel, formula editor, source viewer…
+│   ├── views/                #   pages: bank/, compose/ (assembly, editor), parse/ (upload, review, eval), admin/
+│   ├── components/           #   common/, layout/, bank/, parse/, cost/
 │   ├── utils/docx.ts, omml.ts#   in-browser DOCX export with native Word equations
 │   └── api/                  #   typed API clients
 ├── server/
-│   ├── app/pipeline/         # parsing pipeline: parsers/, classify, segment, knowledge, difficulty, answer, vision
+│   ├── app/main.py           # web entry point; worker.py is the Redis Streams task queue
 │   ├── app/api/              # FastAPI routers
-│   ├── app/compose.py        # AI paper-assembly solver
-│   ├── app/similar.py        # hybrid lexical + vector retrieval
-│   ├── app/worker.py         # Redis Streams task queue
-│   ├── app/evaluation.py     # evaluation harness and difficulty calibration
+│   ├── app/pipeline/         # paper parsing: parsers/, segment, knowledge, difficulty, answers, question agent, evaluation
+│   ├── app/bank/             # question bank: search, commit, chapters, knowledge trees, hybrid retrieval, daily audit
+│   ├── app/compose/          # AI paper assembly: blueprint, selection, draft, agents
+│   ├── app/ai/               # LLM client, agent loop, usage, pricing and cost
+│   ├── app/accounts/, files/ # accounts and sign-in; file storage
+│   ├── app/cli/              # command-line tools: python -m app.cli.<name>
 │   ├── app/data/             # 23 knowledge trees, 25 textbook chapter catalogs
 │   ├── scripts/              # textbook catalog crawler, knowledge-tree builder
-│   └── tests/                # 259 tests
+│   └── tests/                # 519 tests
 ├── docs/                     # API contract, deployment guide, user guide, AI paper-assembly design
 ├── deploy/deploy.sh          # zero-downtime deploy with backup and auto-rollback
 └── docker-compose*.yml
@@ -263,7 +265,7 @@ Full guide (production, HTTPS, object storage, backups, auto-deploy): **[docs/de
 
 These are honest limitations, kept as a roadmap:
 
-- **Assembly v2:** student profiles, conversational tool calling with streaming, and swapping the greedy solver for CP-SAT as constraints grow (designed in [`docs/ai-paper-assembly.md`](docs/ai-paper-assembly.md)).
+- **Assembly:** student profiles, and swapping the greedy first pass for CP-SAT as constraints grow (designed in [`docs/ai-paper-assembly.md`](docs/ai-paper-assembly.md)).
 - **Mastery modelling:** estimate per-knowledge-point mastery from grade sheets and response data before adopting IRT.
 - **Schema migrations:** move from additive startup migrations to Alembic.
 - **Bank scale:** a question↔knowledge-point join table and indexes for banks of tens of thousands of questions.

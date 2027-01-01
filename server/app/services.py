@@ -10,15 +10,15 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, object_session
 
 from .db import DraftQuestion, EvalSample, ParseJob, UploadOwner
-from .ai_status import UNFINISHED
-from .auth import require_subject
+from .ai.status import UNFINISHED
+from .accounts.auth import require_subject
 from .config import get_settings
 from .pipeline.files import validate_kinds
 from .schemas import (
     PARSE_STAGES, BatchItem, DraftQuestionOut, DuplicateUpload, JobListItem, ParseJobOut, ParseOptions,
     QuestionSource, RecentUpload,
 )
-from .storage import get_store
+from .files.storage import get_store
 
 # 当前为单校部署；同校内按账号角色、学科和题目归属隔离。
 DEMO_SCHOOL = "demo"
@@ -58,7 +58,7 @@ def _counts(s: Session, job_id: str) -> tuple[int, int]:
 
 
 def job_out(s: Session, job: ParseJob) -> ParseJobOut:
-    from .usage import job_rows, summarize  # 避免循环导入
+    from .ai.usage import job_rows, summarize  # 避免循环导入
 
     total, saved = _counts(s, job.id)
     rows = job_rows(s, job.id)
@@ -114,7 +114,7 @@ def check_upload(s: Session, key: str) -> None:
 def find_duplicates(s: Session, items: list[BatchItem]) -> list[DuplicateUpload]:
     """按文件内容查找重复上传：先比对已有试卷，再比对同一批中靠前的项。
     解析失败（如学科选错）和已取消的试卷允许重新上传，不算重复；因 AI 不可用而未完成的仍算，可直接重试。"""
-    from .bank import compute_file_hash  # 避免循环导入
+    from .bank.library import compute_file_hash  # 避免循环导入
 
     for it in items:
         for key in it.file_keys:
@@ -163,7 +163,7 @@ def new_job(s: Session, file_keys: list[str], file_names: list[str], options: Pa
         if size > get_settings().max_file_mb * 1024 * 1024:
             raise HTTPException(400, f"单个文件不超过 {get_settings().max_file_mb} MB")
         sizes.append(size)
-    from .bank import compute_file_hash  # 避免循环导入
+    from .bank.library import compute_file_hash  # 避免循环导入
 
     job = ParseJob(
         id=uuid.uuid4().hex[:16],

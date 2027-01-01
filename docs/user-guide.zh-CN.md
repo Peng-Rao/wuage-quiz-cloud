@@ -25,7 +25,7 @@
 ```bash
 cp server/.env.example server/.env                          # 可选：填写 MinerU、大模型等配置
 docker compose up -d --build                                # 访问 http://localhost:8000
-docker compose exec app python -m app.create_admin admin    # 首次：创建管理员
+docker compose exec app python -m app.cli.create_admin admin    # 首次：创建管理员
 ```
 
 正式环境还需在仓库根目录 `.env` 中设置 `POSTGRES_PASSWORD`，HTTPS 部署设置 `COOKIE_SECURE=true`，详见[部署指南 · Docker 部署](deployment.md#docker-部署)。
@@ -38,7 +38,7 @@ docker compose up -d db redis          # PostgreSQL（本机 5433）与 Redis（
 cd server
 uv sync
 cp .env.example .env                   # 可选：填写 MinerU、大模型等配置
-uv run python -m app.create_admin admin
+uv run python -m app.cli.create_admin admin
 uv run uvicorn app.main:app --port 8000 --reload
 
 # 另开终端，在仓库根目录
@@ -70,7 +70,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 上传前先在顶栏选择学科。入库后进入试卷详情，展开“审核与分配题目”，选择题目及归属用户，审核通过后普通用户即可查看。每道题目前归属一位用户；重新分配会替换原归属。撤回审核后立即停止后续读取。重新提交入库或变更学科会清除审核状态，需重新审核。入库后仍缺答案的题，可在试卷详情点「AI 补全答案」补生成，答案直接写入题库，这些题需核对后重新审核。管理员可在选题列表和试卷详情中点题目的「编辑」直接修改已入库的题（题型、分值、材料、题干、选项、答案、解析、知识点），修改同步到原卷解析结果，审核状态与归属不变。管理员还可在试卷详情点「编辑属性」修改试卷名称、学段学科、年级、试卷类型、地区、学年、学校与教材版本，同步到原卷与本卷已入库的题；改了学科的题需重新审核。历史题目默认未分配、未审核，由管理员或对应学科组长处理后再向普通用户开放。
 
-AI 组卷位于 `/compose`（仅管理员、组长），见下方「目前是演示实现的部分」。试题篮仅保存在当前页面内存中，刷新或退出后清空，避免共用浏览器时泄露上一个账号的题目。
+AI 组卷位于 `/compose`（仅管理员、组长），说明见下方「实现说明与限制」。试题篮仅保存在当前页面内存中，刷新或退出后清空，避免共用浏览器时泄露上一个账号的题目。
 
 会话使用 HttpOnly、SameSite Cookie，服务端只保存会话令牌摘要；密码使用带独立盐的 scrypt 哈希。会话默认 12 小时。HTTPS 部署设置 `COOKIE_SECURE=true`，并将实际站点来源加入 `CORS_ORIGINS`；推荐前后端同源部署。生产启用前备份数据库；启动时自动补充用户/会话表和题目归属/审核字段，不改动已有题目内容。
 
@@ -84,22 +84,22 @@ AI 组卷位于 `/compose`（仅管理员、组长），见下方「目前是演
 | `/chapter` | 章节选题：教材版本与册、章节目录（含各章节题数），场景 / 题型 / 难度 / 年份 / 地区 / 年级 / 学期筛选，同步套卷 |
 | `/knowledge` | 知识点选题：知识树（含题数）、知识点查询与多选，筛选同章节选题 |
 | `/papers` | 试卷选题：同步教学 / 阶段测试 / 升学备考 / 竞赛分类，按学段、年级、学科、版本、类型浏览已入库的整卷；`/papers/:id` 查看整卷，整卷加入试题篮或以原卷组卷 |
-| `/compose` | AI 组卷（Demo，仅管理员、组长）：用文字描述学生情况与要求，AI 整理成组卷蓝图，程序从题库选题并赋分；可多轮修改，确认后加入试题篮 |
+| `/compose` | AI 组卷（仅管理员、组长）：用文字描述学生情况与要求，Agent 从题库选题并赋分，实时显示进度；可继续要求换题、增删、调分，只改动提到的部分，确认后加入试题篮 |
 | `/paper` | 试卷编辑：调整大题与题目顺序（拖动 / ▲▼）、逐题或按大题赋分、排版设置、下载 Word / 导出 PDF / 答题卡 |
 | `/upload` | 试卷解析：上传 → 解析进度 → 核对入库 |
 
 ## 目录
 
 - `src/styles/base.css` 设计令牌（颜色、字体、圆角）与通用样式
-- `src/data/mock.ts` 演示数据（首页列表、章节目录等）
-- `src/api/` 接口层：`parse/` 试卷解析、`bank/` 校本题库与试卷库，统一连接后端；mock 文件仅保留为参考，不作为登录后的数据源
+- `src/data/constants.ts` 学段学科、年级、试卷类型等固定选项
+- `src/api/` 接口层：`parse/` 试卷解析、`bank/` 校本题库与试卷库，统一连接后端
 - `src/stores/` Pinia：学段学科、试题篮（题目快照、题序、分值，仅当前页面内存保存）
-- `src/components/` 顶栏、页脚、开关、难度分布条
-- `src/views/` 页面
+- `src/components/` `common/` 通用组件、`layout/` 顶栏页脚，`bank/`、`parse/`、`cost/` 为各功能的组件
+- `src/views/` 页面：`bank/` 选题与试卷库、`compose/` 组卷与试卷编辑、`parse/` 上传核对与评测、`admin/` 管理后台
 
-## 目前是演示实现的部分
+## 实现说明与限制
 
-- `npm run dev` 与 `npm run dev:api` 等价，均连接真实后端，所有题库接口需要登录。
+- `npm run dev` 连接真实后端，所有题库接口需要登录。
 - 章节选题使用厦门市小学、初中、高中现用版本的教材目录（`server/app/data/chapters/`，由 `server/scripts/crawl_textbooks.py`
   从国家中小学智慧教育平台抓取）：每节对应若干知识点，按题目已标注的知识点归入章节。「最热」「分类（典型题、压轴题等）」「解题方法」暂无数据支持。
 - 首页展示授权范围内的真实试卷和当前试题篮；试卷编辑页的标题、考试时间为固定文案。
@@ -107,8 +107,7 @@ AI 组卷位于 `/compose`（仅管理员、组长），见下方「目前是演
 - 「下载 Word」在浏览器中生成 `.docx`（`src/utils/docx.ts`）：公式转换为 Word 原生公式（LaTeX → KaTeX MathML → OMML，`src/utils/omml.ts`），
   可在 Word 中直接编辑；题目配图嵌入文档；KaTeX 无法解析的公式保留原文。装订线以装订边距（gutter）表示。
 - 「导出 PDF」调用浏览器打印（已写好打印样式）。
-- AI 组卷为 Demo（方案见 `docs/ai-paper-assembly.md`）：
-  大模型只负责理解需求（每次生成调用 1 次，按知识点编号选择重点、给出各题型题量与难度），选题与赋分由程序完成（`server/app/compose.py`），
-  题目全部来自题库、总分准确；未配置大模型时按关键词匹配知识点。只做了一个学科的效果验证；学生情况不保存，刷新页面后对话清空；
-  题库中的题需已标注知识点才能侧重具体知识点。加入试题篮后试卷标题仍为试卷编辑页的固定文案。
+- AI 组卷由 Agent 完成（`server/app/compose/`，设计见 `docs/ai-paper-assembly.md`）：主 Agent 整理蓝图并检查整份试卷，各大题由选题 Agent 同时挑题；
+  题目全部来自题库，去重与总分由程序保证。一般需要一两分钟，中途可以停止。继续对话时在现有试卷上修改。
+  未配置大模型时按关键词匹配知识点、按默认结构组卷；题库中的题需已标注知识点才能侧重具体知识点。加入试题篮后试卷标题仍为试卷编辑页的固定文案。
 - 收藏、纠错、智能补题等按钮暂未接功能。

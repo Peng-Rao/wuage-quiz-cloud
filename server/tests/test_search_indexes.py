@@ -2,10 +2,10 @@ import uuid
 
 from sqlalchemy import select, text
 
-from app import similar
+from app.bank import similar
 from app.config import get_settings
 from app.db import BankQuestion, DraftQuestion, ParseJob, SessionLocal, engine
-from app.search_indexes import create_indexes, vector_index
+from app.cli.search_indexes import create_indexes, vector_index
 
 
 def _question(qid, school, stem, vector=None, model="index-test", qtype="单选题"):

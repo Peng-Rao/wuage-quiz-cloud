@@ -6,13 +6,13 @@ import alibabacloud_oss_v2 as oss
 import httpx
 import pytest
 
-from app import storage
+from app.files import storage
 from app.config import get_settings
 from app.db import DraftQuestion, SessionLocal
-from app.pipeline import llm
+from app.ai import llm
 from app.pipeline.answer import _normalize, _question_payload
 from app.pipeline.vision import image_inputs
-from app.storage import CosStore, OssStore
+from app.files.storage import CosStore, OssStore
 
 from .test_answer import llm_on, wait_answers  # noqa: F401
 from .test_api import client, parsed, upload, wait_done  # noqa: F401

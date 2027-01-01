@@ -10,8 +10,8 @@ from sqlalchemy import delete, select
 
 from app.config import Settings
 from app.db import AiUsage, SessionLocal
-from app.pipeline import llm
-from app.usage import current_job
+from app.ai import llm
+from app.ai.usage import current_job
 
 from .llm_fakes import mock_llm, sse
 

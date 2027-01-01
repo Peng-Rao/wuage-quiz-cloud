@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { PERMISSION_LABELS, adminApi, type ConsoleAccount, type Permission } from '@/api/admin'
 import { useConsoleStore } from '@/stores/console'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { ago, fmtTime } from './labels'
 
 const c = useConsoleStore()

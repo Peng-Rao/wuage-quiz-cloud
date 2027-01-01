@@ -6,7 +6,7 @@ import httpx
 import pytest
 from sqlalchemy import delete
 
-from app import ai_status
+from app.ai import status as ai_status
 from app.config import get_settings
 from app.db import AppMeta, ParseJob, SessionLocal
 from app.pipeline import run

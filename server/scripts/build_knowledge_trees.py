@@ -127,7 +127,7 @@ def _validate(tree: dict, data: object) -> tuple[list[dict], int]:
 
 async def refine_with_llm(trees: list[dict], raw: dict[str, dict[str, str]], concurrency: int = 4, on_done=None) -> None:  # noqa: ANN001
     from app.config import get_settings
-    from app.pipeline.llm import LLMError, chat_json, describe
+    from app.ai.llm import LLMError, chat_json, describe
 
     settings = get_settings()
     sem = asyncio.Semaphore(concurrency)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { AnswerSheet } from '@/api/parse'
-import MathText from '@/components/MathText.vue'
+import MathText from '@/components/common/MathText.vue'
 
 /** 只有参考答案的文件：识别到的各题答案，以及填入了哪份试卷 */
 const props = defineProps<{ sheet: AnswerSheet }>()

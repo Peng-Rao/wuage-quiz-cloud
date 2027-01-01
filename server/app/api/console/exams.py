@@ -9,15 +9,15 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from ... import ai_status
-from ...bank import remove_paper, sync_meta
+from ...ai import status as ai_status
+from ...bank.library import remove_paper, sync_meta
 from ...config import get_settings
-from ...console import audit, require
+from ...accounts.console import audit, require
 from ...db import AiUsage, BankQuestion, ConsoleAccount, DraftQuestion, EvalSample, ParseJob, SessionLocal, User
 from ...schemas import Model, PaperMeta, StageState, UsageSummary, UtcDatetime
 from ...services import current_school, reset_job
-from ...storage import LocalStore, get_store
-from ...usage import summarize
+from ...files.storage import LocalStore, get_store
+from ...ai.usage import summarize
 from ...worker import worker
 
 router = APIRouter(prefix="/api/admin/exams")

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { SCORE, TYPE_ORDER } from '@/data/mock'
+import { SCORE, TYPE_ORDER } from '@/data/constants'
 import type { BankQuestion } from '@/api/bank'
 import type { DraftQuestion, QuestionType } from '@/api/parse'
 
@@ -68,7 +68,7 @@ export interface PaperHead {
   notice: string
 }
 
-export const defaultHead = (): PaperHead => ({
+const defaultHead = (): PaperHead => ({
   secret: '绝密★启用前',
   title: '2026—2027学年高一上学期期中考试',
   subtitle: null,

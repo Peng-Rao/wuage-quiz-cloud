@@ -2,13 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..knowledge_tree import resolve_kps
+from ..bank.knowledge_tree import resolve_kps
 from ..pipeline.question_agent import restore
 from ..schemas import DraftQuestionOut, DraftQuestionPatch, SourceImage
 from ..services import (
     get_question, merge_with_previous, question_out, renumber, split_sub_questions,
 )
-from ..storage import get_store
+from ..files.storage import get_store
 
 router = APIRouter(prefix="/api/draft-questions")
 

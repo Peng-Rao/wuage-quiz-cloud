@@ -27,7 +27,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # build 已包含 vue-tsc 类型检查；两种模式都构建一遍（模拟数据 / 连接 /api）
       - run: npm run build
-      - run: npm run build:api
+      - run: npm run build
 
   backend:
     name: 后端（Ruff + pytest · PostgreSQL + Redis）

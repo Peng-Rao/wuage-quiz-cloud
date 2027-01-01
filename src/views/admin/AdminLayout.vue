@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import './admin.css'
-import ModalDialog from '@/components/ModalDialog.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
 import { adminApi, type Permission } from '@/api/admin'
 import { useConsoleStore } from '@/stores/console'
 import { THEME_LABELS, cycleTheme, themePref } from '@/utils/theme'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { usageApi, type CostAnalysis, type CostBreakdown, type ModelPrice } from '@/api/usage'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import CostBarChart, { type ChartBar } from '@/components/cost/CostBarChart.vue'
 import BreakdownList, { type BreakdownItem } from '@/components/cost/BreakdownList.vue'
 import {

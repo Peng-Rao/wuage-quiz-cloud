@@ -6,10 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.auth import COOKIE, admin, hash_password, token_hash
+from app.accounts.auth import COOKIE, admin, hash_password, token_hash
 from app.db import BankQuestion, KnowledgeNode, KnowledgeTree, LoginSession, LoginThrottle, ParseJob, SessionLocal, UploadOwner, User, utcnow
 from app.main import app
-from app.storage import get_store
+from app.files.storage import get_store
+from .llm_fakes import post_compose
 from .test_bank import _paper
 
 PASSWORD = "Permission-test-123"
@@ -115,7 +116,7 @@ def test_member_scope_every_surface(accounts, data):
     assert c.get(f"/api/files/jobs/{data['math']}/pages/1.png").status_code == 403
     assert c.get(f"/api/files/jobs/{data['chem']}/pages/1.png").status_code == 404
     for path, body in [('/api/uploads', {}), ('/api/parse-jobs', {}), ('/api/similar/search', {}),
-                       ('/api/compose', {}), ('/api/bank/review', {}), ('/api/users', {}),
+                       ('/api/compose/stream', {}), ('/api/bank/review', {}), ('/api/users', {}),
                        (f"/api/papers/{data['math']}/generate-answers", {})]:
         assert c.post(path, json=body).status_code == 403
     assert c.delete(f"/api/papers/{data['math']}").status_code == 403
@@ -141,7 +142,7 @@ def test_leader_scope_and_review(accounts, data):
     assert c.post('/api/bank/review', json=payload).status_code == 200
     assert member.get('/api/bank/questions').json()['total'] == 1
     assert c.post('/api/bank/review', json={**payload, 'ownerId': accounts['admin'].id}).status_code == 403
-    assert c.post('/api/compose', json={'subject': '化学', 'stage': '高中', 'messages': [{'role': 'user', 'content': '出卷'}]}).status_code == 403
+    assert post_compose(c, {'subject': '化学', 'stage': '高中', 'messages': [{'role': 'user', 'content': '出卷'}]}).status_code == 403
 
 
 def test_admin_account_changes_revoke_sessions(accounts):
@@ -192,16 +193,16 @@ def test_export_rechecks_revoked_review(accounts, data):
 
 def test_ai_compose_is_staff_only_and_scoped(accounts, data):
     body = {'stage': '高中', 'subject': '数学', 'total': 20, 'messages': [{'role': 'user', 'content': '公开给本人'}]}
-    assert sign_in(accounts['member']).post('/api/compose', json=body).status_code == 403
+    assert post_compose(sign_in(accounts['member']), body).status_code == 403
     leader = sign_in(accounts['leader'])
-    result = leader.post('/api/compose', json=body)
+    result = post_compose(leader, body)
     assert result.status_code == 200, result.text
     # 共用的测试库中其他用例也造过同名知识点的题，这里只检查重点知识点确实选到了题
     assert [(f['name'], f['count'] > 0) for f in result.json()['focus']] == [('公开给本人', True)]
     # 组长不能为其他学科组卷；管理员不受学科限制
     chem = {**body, 'subject': '化学'}
-    assert leader.post('/api/compose', json=chem).status_code == 403
-    assert sign_in(accounts['admin']).post('/api/compose', json=chem).status_code == 200
+    assert post_compose(leader, chem).status_code == 403
+    assert post_compose(sign_in(accounts['admin']), chem).status_code == 200
 
 def test_leader_upload_parse_commit_and_filtered_job_counts(accounts, data):
     from app.db import ParseBatch, ParseJob
@@ -235,7 +236,7 @@ def test_leader_upload_parse_commit_and_filtered_job_counts(accounts, data):
 
 def test_as_utc():
     from datetime import datetime, timedelta, timezone
-    from app.auth import as_utc
+    from app.accounts.auth import as_utc
     t0 = datetime(2026, 9, 1, 8, 30, tzinfo=timezone.utc)
     assert as_utc(datetime(2026, 9, 1, 8, 30)) == t0
     assert as_utc(datetime(2026, 9, 1, 16, 30, tzinfo=timezone(timedelta(hours=8)))) == t0

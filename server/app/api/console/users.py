@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from ...auth import hash_password
-from ...console import audit, require
+from ...accounts.auth import hash_password
+from ...accounts.console import audit, require
 from ...db import ConsoleAccount, LoginSession, ParseJob, SessionLocal, User, utcnow
 from ...schemas import UtcDatetime
 from ..auth import ONLINE_WINDOW, UserCreate, UserOut, UserWrite, remove_user, validate_write

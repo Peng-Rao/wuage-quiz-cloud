@@ -72,7 +72,7 @@ LLM_MODEL=...
 创建管理员（系统没有默认账号，密码交互输入，不会进入命令历史）并启动服务：
 
 ```bash
-uv run python -m app.create_admin admin
+uv run python -m app.cli.create_admin admin
 uv run uvicorn app.main:app --port 8000 --reload
 ```
 
@@ -145,7 +145,7 @@ uv run pytest                # 后端测试
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-访问 http://localhost:5173 。首次使用同样需要创建管理员：`docker compose exec app python -m app.create_admin admin`。
+访问 http://localhost:5173 。首次使用同样需要创建管理员：`docker compose exec app python -m app.cli.create_admin admin`。
 
 > 8000 端口仍提供镜像构建时打包的前端页面，不会随代码更新，开发时请使用 5173。
 
@@ -251,7 +251,7 @@ curl http://localhost:8000/api/health
 首次部署执行一次，密码交互输入：
 
 ```bash
-docker compose exec app python -m app.create_admin admin
+docker compose exec app python -m app.cli.create_admin admin
 ```
 
 访问 `http://<服务器地址>:8000/login` 登录，之后在 `/users` 中创建其他账号。
@@ -416,8 +416,8 @@ server {
 - 从本地存储切换时，先上传已有文件，再修改配置并重启：
 
   ```bash
-  docker compose exec app python -m app.migrate_storage --to cos --dry-run   # 先预览
-  docker compose exec app python -m app.migrate_storage --to cos
+  docker compose exec app python -m app.cli.migrate_storage --to cos --dry-run   # 先预览
+  docker compose exec app python -m app.cli.migrate_storage --to cos
   ```
 
 - 腾讯云 COS：存储桶名称带 APPID（如 `fg-quiz-1250000000`），地域如 `ap-guangzhou`；默认域名在同地域腾讯云服务器上自动走内网。密钥建议使用只授权该存储桶读写的 CAM 子用户。
@@ -436,7 +436,7 @@ docker run -d --name fg-quiz -p 8000:8000 \
   -e DATABASE_URL='postgresql+psycopg://user:pass@host:5432/fg_quiz' \
   -v fg-quiz-data:/data \
   fg-quiz-cloud
-docker exec -it fg-quiz python -m app.create_admin admin
+docker exec -it fg-quiz python -m app.cli.create_admin admin
 ```
 
 - 必须用 `DATABASE_URL` 指定已有的 PostgreSQL（远程库建议加 `?sslmode=require`）。
@@ -475,7 +475,7 @@ docker compose up -d --no-build
 container system start
 bash deploy/apple-container.sh up
 curl http://127.0.0.1:8000/api/health
-container exec -it fg-quiz-apple-app python -m app.create_admin admin
+container exec -it fg-quiz-apple-app python -m app.cli.create_admin admin
 ```
 
 打开 http://127.0.0.1:8000/login 并用刚创建的管理员登录。脚本用项目的两个 Dockerfile 构建 ARM64 镜像，先启动 PostgreSQL 17（含 pgvector）和 Redis 8，再依次启动网页服务和 Worker。默认只发布 Mac 本机的网页端口。

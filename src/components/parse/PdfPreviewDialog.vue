@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { parseApi } from '@/api/parse'
-import ModalDialog from '@/components/ModalDialog.vue'
-import LoadingState from '@/components/LoadingState.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 
 const props = defineProps<{ jobId: string; fileName: string; fileType?: string }>()
 // Word 与拍照上传的试卷由服务端转换为 PDF；Word 首次预览需转换，稍慢

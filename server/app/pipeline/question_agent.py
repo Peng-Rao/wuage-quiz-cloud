@@ -8,7 +8,7 @@
 
 精修前的内容保存在 agent.original，老师可以对照并恢复。
 
-每日巡检（app/audit.py）用同一个 Agent 复查已入库的题：现有讲解没有问题时不重写；老师审核或修改过的题只整理排版，
+每日巡检（app/bank/audit.py）用同一个 Agent 复查已入库的题：现有讲解没有问题时不重写；老师审核或修改过的题只整理排版，
 答案有疑问时只加提示、不替换。
 """
 
@@ -22,13 +22,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .. import ai_status
+from ..ai import status as ai_status
 from ..config import Settings, get_settings
 from ..db import BankQuestion, DraftQuestion, ParseBlock, ParseJob, SessionLocal
-from .agent import Tool, ToolResult, run_agent
+from ..ai.agent import Tool, ToolResult, run_agent
 from .answer import EXPLAIN_RULES
-from .calculator import calculate
-from .llm import LLMError, describe, prompt, structured
+from ..ai.calculator import calculate
+from ..ai.llm import LLMError, describe, prompt, structured
 from .outputs import AnswerOutput, Lenient
 from .segment import QTYPES
 from .typeset import canonical, changed_content, lint, same_content, tidy

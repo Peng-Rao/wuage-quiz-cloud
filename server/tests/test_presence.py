@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
 from app.api import auth as auth_api
-from app.auth import COOKIE, current_user, token_hash
+from app.accounts.auth import COOKIE, current_user, token_hash
 from app.db import LoginSession, SessionLocal, User, add_missing_columns, utcnow
 from app.main import app
 from .test_auth import accounts, sign_in  # noqa: F401

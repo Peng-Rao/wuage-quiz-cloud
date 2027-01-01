@@ -56,7 +56,7 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
-        "dev:api",
+        "dev",
         "--",
         "--port",
         "5175",

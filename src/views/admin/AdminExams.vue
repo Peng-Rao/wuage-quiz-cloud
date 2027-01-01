@@ -2,17 +2,17 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminApi, type ExamPage } from '@/api/admin'
-import LoadingState from '@/components/LoadingState.vue'
-import { STAGES } from '@/data/mock'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { formatCost } from '@/utils/usage'
 import { EXAM_STATUS, examStatusText, fmtTime } from './labels'
+import { useSubjects } from './subjects'
 
 const router = useRouter()
-const SUBJECTS = [...new Set(Object.values(STAGES).flat())]
 const PAGE = 20
 const q = ref('')
 const status = ref('')
 const subject = ref('')
+const subjects = useSubjects(() => [])
 const offset = ref(0)
 const data = ref<ExamPage | null>(null)
 const loading = ref(false)
@@ -45,7 +45,7 @@ function go(delta: number) { offset.value = Math.max(0, offset.value + delta * P
     <section class="adm-card">
       <div class="adm-toolbar">
         <input v-model="q" type="search" placeholder="搜索文件名、试卷名称或 ID" aria-label="搜索试卷">
-        <select v-model="subject" aria-label="学科"><option value="">全部学科</option><option v-for="s in SUBJECTS" :key="s" :value="s">{{ s }}</option></select>
+        <select v-model="subject" aria-label="学科"><option value="">全部学科</option><option v-for="s in subjects" :key="s" :value="s">{{ s }}</option></select>
         <div class="chips" role="group" aria-label="状态">
           <button class="chip" :class="{ 'is-solid': !status }" @click="status = ''">全部 {{ totalAll }}</button>
           <template v-for="(label, key) in EXAM_STATUS" :key="key">

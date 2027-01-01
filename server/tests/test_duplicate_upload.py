@@ -6,7 +6,8 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import delete, select
 
-from app import ai_status, retry_unfinished
+from app.ai import status as ai_status
+from app.cli import retry_unfinished
 from app.db import ParseJob, SessionLocal, utcnow
 from app.services import DUPLICATE, mark_duplicate
 from app.worker import worker

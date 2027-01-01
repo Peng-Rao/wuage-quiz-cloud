@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import AiUsage, BankQuestion, DraftQuestion, ParseJob, SessionLocal
-from app.pipeline.agent import AgentError, Tool, ToolResult, run_agent
+from app.ai.agent import AgentError, Tool, ToolResult, run_agent
 from app.pipeline.question_agent import Item, QuestionAgent, apply, restore
 from app.pipeline.segment import Unit, _from_groups, rule_segment
 from app.pipeline.structure_agent import issues, reviewer

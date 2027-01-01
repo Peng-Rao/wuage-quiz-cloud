@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     # COS 读写超时（秒）与网络错误时的尝试次数（含读取响应体）
     cos_timeout: int = 60
     cos_attempts: int = 3
-    # 构建好的前端目录（npm run build:api 的 dist）；设置后由本服务直接托管页面，Docker 镜像中为 /app/web
+    # 构建好的前端目录（npm run build 的 dist）；设置后由本服务直接托管页面，Docker 镜像中为 /app/web
     static_dir: Path | None = None
     # PostgreSQL；默认连接 docker compose 中的数据库（本机 5433 端口）
     database_url: str = "postgresql+psycopg://fg_quiz:fg-quiz-local@127.0.0.1:5433/fg_quiz?sslmode=disable"
@@ -168,7 +168,7 @@ class Settings(BaseSettings):
     page_dpi: int = 110
 
     # 管理后台（/admin）：首次启动时若还没有 root 账号，用这两项创建（之后可删除，改密码请在后台操作）。
-    # 也可运行 uv run python -m app.create_root EMAIL 交互创建
+    # 也可运行 uv run python -m app.cli.create_root EMAIL 交互创建
     console_root_email: str = ""
     console_root_password: str = ""
     console_session_hours: int = 8

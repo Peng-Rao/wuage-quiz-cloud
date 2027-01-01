@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
-import BrandLogo from '@/components/BrandLogo.vue'
+import BrandLogo from '@/components/layout/BrandLogo.vue'
 import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 const route = useRoute()

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { adminApi, type AuditItem } from '@/api/admin'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { fmtTime } from './labels'
 
 const ACTIONS: Record<string, string> = {

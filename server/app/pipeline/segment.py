@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from ..config import Settings
 from .ir import Block
-from .llm import LLMError, items_of, prompt, structured
+from ..ai.llm import LLMError, items_of, prompt, structured
 from .outputs import SegmentOutput
 
 log = logging.getLogger(__name__)
