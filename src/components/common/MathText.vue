@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import 'katex/dist/katex.min.css'
-import { splitMath } from '@/utils/math'
-import { renderRich, renderTex } from '@/utils/richtext'
+import { renderPlain, renderRich } from '@/utils/richtext'
 import { layoutOf, useTextLayout } from '@/utils/subject'
 
 /**
  * 渲染夹带公式的文本：$...$ 为行内公式，$$...$$ 为独立公式（MinerU 输出格式）。
+ * 汉字与公式、数学符号之间显示一个空格，便于阅读。
  * 语文、英语按卷面结构排版（段落缩进、诗词居中、对话分行、填空横线等），学科取自 subject 或外层 provideSubject。
  */
 const props = defineProps<{
@@ -18,11 +18,8 @@ const props = defineProps<{
 const injected = useTextLayout()
 const layout = computed(() => (props.subject !== undefined ? layoutOf(props.subject) : injected.value))
 
-const escapeHtml = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-
 const html = computed(() => (layout.value === 'plain'
-  ? splitMath(props.text).map((s) => (s.math ? renderTex(s.text, s.display) : escapeHtml(s.text))).join('')
+  ? renderPlain(props.text)
   : renderRich(props.text, layout.value, props.block)))
 </script>
 
