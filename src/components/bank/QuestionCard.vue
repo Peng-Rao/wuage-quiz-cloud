@@ -55,7 +55,7 @@ const paperTitle = computed(() => props.q.source?.title || props.q.source?.fileN
       <div v-if="q.images.length" class="images">
         <LazyImg v-for="src in q.images" :key="src" :src="src" alt="题目配图" />
       </div>
-      <div v-if="q.options.length" class="options" :class="layout !== 'plain' && ['opt-fixed', `cols-${cols}`]">
+      <div v-if="q.options.length" class="options opt-fixed" :class="`cols-${cols}`">
         <span v-for="(o, i) in q.options" :key="i"><b>{{ optionLabel(layout, i) }}</b><MathText :text="o" /></span>
       </div>
     </div>
@@ -110,7 +110,7 @@ const paperTitle = computed(() => props.q.source?.title || props.q.source?.fileN
 .no { font-family: var(--font-sans); }
 .images { display: flex; flex-wrap: wrap; gap: 10px; }
 .images img { max-width: min(100%, 320px); max-height: 220px; object-fit: contain; }
-.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 2px 20px; padding-left: 1.4em; }
+.options { gap: 2px 20px; padding-left: 1.4em; }
 .options b { font-weight: 400; }
 .lay-en { font-size: 16px; }
 .lay-en .no { font-family: inherit; }

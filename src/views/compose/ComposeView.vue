@@ -12,17 +12,15 @@ import { CN_NUM, coefToDiff } from '@/data/constants'
 import { useAppStore } from '@/stores/app'
 import { noSep, optionCols, optionLabel, provideSubject } from '@/utils/subject'
 import { fromBank, useBasketStore } from '@/stores/basket'
+import ModalDialog from '@/components/common/ModalDialog.vue'
+import { examplesFor } from './examples'
 
 /** AI 组卷：老师用文字描述学生情况与要求，多个 Agent 并行从题库挑题，分值由程序核对；可多轮修改，只改动要求涉及的部分 */
 const { stage, subject } = storeToRefs(useAppStore())
 const basket = useBasketStore()
 const router = useRouter()
 
-const EXAMPLES = [
-  '高一学生，函数和三角函数比较薄弱，期中复习，中等难度',
-  '学生基础较好，准备期末考试，出一份偏难的综合卷',
-  '只考选择题和填空题，重点练集合与不等式',
-]
+const examples = computed(() => examplesFor(stage.value, subject.value))
 const layout = provideSubject(subject)
 const DIFF_CLASS = { 容易: 'easy', 适中: 'mid', 较难: 'hard' } as const
 
@@ -36,6 +34,9 @@ const busy = ref(false)
 const error = ref('')
 const result = ref<ComposeResult | null>(null)
 const chatBox = ref<HTMLElement>()
+const inputBox = ref<HTMLTextAreaElement>()
+/** 还没有对话时只显示居中的对话框；发送后左侧为对话，右侧为试卷预览 */
+const started = computed(() => messages.value.length > 0 || !!result.value)
 /** 本次组卷的进度，依次为 AI 做的每一步 */
 const steps = ref<string[]>([])
 let requestSeq = 0
@@ -58,6 +59,7 @@ async function loadSessions() {
 
 onMounted(async () => {
   void loadSessions()
+  focusInput()
   models.value = await bankApi.listComposeModels().catch(() => null)
 })
 
@@ -107,6 +109,7 @@ async function removeSession(s: ComposeSessionItem) {
 function newSession() {
   restart()
   showHistory.value = false
+  focusInput()
 }
 
 const alternateModels = computed(() => models.value?.models.filter((id) => id !== models.value?.defaultModel) ?? [])
@@ -119,6 +122,11 @@ const sections = computed(() => {
     items: s.items.map((it) => ({ ...it, no: ++no })),
   }))
 })
+
+/** 触屏上聚焦会弹出键盘，只在有鼠标的设备上自动聚焦 */
+function focusInput() {
+  if (window.matchMedia('(hover: hover)').matches) void nextTick(() => inputBox.value?.focus({ preventScroll: true }))
+}
 
 async function scrollToEnd() {
   await nextTick()
@@ -165,6 +173,7 @@ async function send(text = input.value) {
     if (seq === requestSeq) {
       busy.value = false
       scrollToEnd()
+      focusInput()
     }
   }
 }
@@ -219,92 +228,85 @@ function toBasket() {
 </script>
 
 <template>
-  <main class="compose container">
-    <section class="card chat sticky-side">
-      <div class="chat-head">
-        <span class="card-title">AI 组卷 · {{ stage }}{{ subject }}</span>
-        <span class="head-actions">
-          <button class="btn-link" :class="{ 'is-primary': showHistory }" :disabled="busy" :aria-expanded="showHistory" @click="showHistory = !showHistory">
-            历史记录{{ sessions.length ? `（${sessions.length}）` : '' }}
-          </button>
-          <button v-if="messages.length || showHistory" class="btn-link" :disabled="busy" @click="newSession">新建组卷</button>
-        </span>
-      </div>
-      <p v-if="current && !showHistory" class="session-title" :title="current.title">当前记录：{{ current.title }}</p>
-
-      <div v-if="showHistory" class="history">
-        <p v-if="!sessions.length" class="history-empty">还没有{{ stage }}{{ subject }}的组卷记录。组卷后会自动保存在这里，只有你自己能看到。</p>
-        <div v-for="(s, i) in sessions" :key="s.id" class="session anim-rise" :class="{ current: s.id === sessionId }" :style="{ '--i': i }">
-          <button class="session-main" :disabled="!!opening" @click="openSession(s.id)">
-            <b>{{ s.title }}</b>
-            <span v-if="s.preview">{{ s.preview }}</span>
-            <small>{{ s.turns }} 轮对话 · {{ s.questionCount }} 题 · {{ s.total }} 分 · {{ when(s.updatedAt) }}</small>
-            <LoadingState v-if="opening === s.id" compact label="正在打开…" />
-          </button>
-          <span class="session-ops">
-            <button class="btn-link" @click="renameSession(s)">重命名</button>
-            <button class="btn-link danger" @click="removeSession(s)">删除</button>
+  <main class="compose container" :class="{ started }">
+    <section class="chat" :class="{ 'card sticky-side': started }">
+      <template v-if="started">
+        <div class="chat-head">
+          <span class="card-title">AI 组卷 · {{ stage }}{{ subject }}</span>
+          <span class="head-actions">
+            <button v-if="sessions.length" class="btn-link" :disabled="busy" @click="showHistory = true">历史记录</button>
+            <button class="btn-link" :disabled="busy" @click="newSession">新建组卷</button>
           </span>
         </div>
-      </div>
-
-      <div v-else ref="chatBox" class="chat-body">
-        <div v-if="!messages.length" class="intro">
-          <p>描述学生情况和组卷要求，多个 AI 会同时从校本题库中挑题，再合成一份试卷。生成后可以继续提出修改，如「第 3 题换一道」「多出两道解答题」，只改动你要求的部分。</p>
-          <div class="examples">
-            <button v-for="ex in EXAMPLES" :key="ex" class="example" @click="send(ex)">{{ ex }}</button>
-          </div>
-          <div v-if="sessions.length" class="recent">
-            <span class="recent-label">继续最近的组卷</span>
-            <button v-for="s in sessions.slice(0, 3)" :key="s.id" class="recent-item" :disabled="!!opening" @click="openSession(s.id)">
-              <span>{{ s.title }}</span><small>{{ when(s.updatedAt) }}</small>
-            </button>
-            <button v-if="sessions.length > 3" class="btn-link is-primary" @click="showHistory = true">查看全部 {{ sessions.length }} 条 →</button>
+        <p v-if="current" class="session-title" :title="current.title">当前记录：{{ current.title }}</p>
+        <div ref="chatBox" class="chat-body">
+          <div v-for="(m, i) in messages" :key="i" class="msg anim-rise" :class="m.role">{{ m.content }}</div>
+          <div v-if="busy" class="msg assistant pending">
+            <LoadingState compact label="AI 正在组卷…" />
+            <ol v-if="steps.length" class="steps" aria-live="polite">
+              <li v-for="(step, i) in steps" :key="i" :class="{ latest: i === steps.length - 1 }">{{ step }}</li>
+            </ol>
           </div>
         </div>
-        <div v-for="(m, i) in messages" :key="i" class="msg anim-rise" :class="m.role">{{ m.content }}</div>
-        <div v-if="busy" class="msg assistant pending">
-          <LoadingState compact label="AI 正在组卷…" />
-          <ol v-if="steps.length" class="steps" aria-live="polite">
-            <li v-for="(step, i) in steps" :key="i" :class="{ latest: i === steps.length - 1 }">{{ step }}</li>
-          </ol>
-        </div>
-      </div>
+      </template>
+      <header v-else class="hello">
+        <p>AI 组卷 · {{ stage }}{{ subject }}</p>
+        <h1 class="serif">想组一份什么样的试卷？</h1>
+      </header>
 
       <AiNotice :model="model">期间只能按关键词匹配选题。</AiNotice>
-      <div class="settings">
-        <label v-if="models?.defaultModel" class="model">模型
-          <select v-model="model" :disabled="busy">
-            <option value="">默认（{{ models.defaultModel }}）</option>
-            <option v-for="id in alternateModels" :key="id" :value="id">{{ id }}</option>
-          </select>
-        </label>
-        <label>总分
-          <input v-model.number="total" type="number" min="10" max="300" step="1" :disabled="busy">分
-        </label>
-        <label class="diff">难度
-          <input v-model.number="difficulty" type="range" min="0.1" max="0.9" step="0.05" :disabled="busy">
-          <span :class="DIFF_CLASS[coefToDiff(difficulty)]">{{ coefToDiff(difficulty) }} {{ difficulty.toFixed(2) }}</span>
-        </label>
-      </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <div class="input">
+      <form class="composer" @submit.prevent="send()">
         <textarea
-          v-model="input" rows="3" maxlength="2000" :disabled="busy"
-          :placeholder="messages.length ? '继续提出修改要求' : '如：高一学生，函数比较薄弱，期中复习'"
+          ref="inputBox" v-model="input" :rows="started ? 2 : 3" maxlength="2000" :disabled="busy" aria-label="组卷要求"
+          :placeholder="started ? '继续提出修改要求，如「第 3 题换一道」' : '描述学生情况和组卷要求，AI 会从校本题库中挑题'"
           @keydown="onKeydown"
         />
-        <button v-if="busy" class="btn" @click="stop">停止</button>
-        <button v-else class="btn btn-primary" :disabled="!input.trim()" @click="send()">发送</button>
-      </div>
-      <p class="hint">请勿输入学生姓名等身份信息。Enter 发送，Shift + Enter 换行。组卷记录自动保存，仅本人可见。</p>
+        <div class="toolbar">
+          <div class="settings">
+            <label v-if="models?.defaultModel" class="model" title="模型">
+              <span class="sr">模型</span>
+              <select v-model="model" :disabled="busy">
+                <option value="">{{ models.defaultModel }}</option>
+                <option v-for="id in alternateModels" :key="id" :value="id">{{ id }}</option>
+              </select>
+            </label>
+            <label>总分 <input v-model.number="total" type="number" min="10" max="300" step="1" :disabled="busy"></label>
+            <label class="diff">难度
+              <input v-model.number="difficulty" type="range" min="0.1" max="0.9" step="0.05" :disabled="busy">
+              <span :class="DIFF_CLASS[coefToDiff(difficulty)]">{{ coefToDiff(difficulty) }} {{ difficulty.toFixed(2) }}</span>
+            </label>
+          </div>
+          <button v-if="busy" key="stop" type="button" class="go stop" aria-label="停止" title="停止" @click="stop">
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="5.5" y="5.5" width="9" height="9" rx="1.5" /></svg>
+          </button>
+          <button v-else key="send" type="submit" class="go" aria-label="发送" title="发送（Enter）" :disabled="!input.trim()">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4.5M5 9.5l5-5 5 5" /></svg>
+          </button>
+        </div>
+      </form>
+      <p class="hint">请勿输入学生姓名等身份信息。Shift + Enter 换行，记录自动保存，仅本人可见。</p>
+
+      <template v-if="!started">
+        <div class="examples">
+          <button v-for="(ex, i) in examples" :key="ex" class="example anim-rise" :style="{ '--i': i }" @click="send(ex)">{{ ex }}</button>
+        </div>
+        <div v-if="sessions.length" class="recent">
+          <div class="recent-head">
+            <span>最近的组卷</span>
+            <button class="btn-link" @click="showHistory = true">全部 {{ sessions.length }} 条</button>
+          </div>
+          <button v-for="s in sessions.slice(0, 3)" :key="s.id" class="recent-item" :disabled="!!opening" @click="openSession(s.id)">
+            <span>{{ s.title }}</span><small>{{ when(s.updatedAt) }}</small>
+          </button>
+        </div>
+      </template>
     </section>
 
-    <section class="card result" :aria-busy="busy">
+    <section v-if="started" class="card result anim-rise" aria-label="试卷预览" :aria-busy="busy">
       <LoadingState v-if="busy && !result" label="AI 正在为你组卷…" :detail="steps.at(-1) ?? '正在理解要求、分头挑题，请稍候'" :rows="3" />
       <div v-else-if="!result" class="empty">
         <p>组好的试卷会显示在这里</p>
-        <p class="muted">题目全部来自校本题库，总分与设置一致；确认后可加入试题篮，继续排版、导出 Word。</p>
       </div>
       <template v-else>
         <LoadingState v-if="busy" compact label="正在按新要求调整试卷…" />
@@ -349,8 +351,8 @@ function toBasket() {
               <LazyImg v-for="src in it.question.images" :key="src" :src="src" alt="题目配图" />
             </div>
             <div
-              v-if="it.question.options.length" class="options serif"
-              :class="[`lay-${layout}`, layout !== 'plain' && ['opt-fixed', `cols-${optionCols(it.question.options)}`]]"
+              v-if="it.question.options.length" class="options opt-fixed serif"
+              :class="[`lay-${layout}`, `cols-${optionCols(it.question.options)}`]"
             >
               <span v-for="(o, i) in it.question.options" :key="i"><b>{{ optionLabel(layout, i) }}</b><MathText :text="o" /></span>
             </div>
@@ -364,27 +366,89 @@ function toBasket() {
         </section>
       </template>
     </section>
+
+    <ModalDialog v-model="showHistory" :title="`${stage}${subject} · 组卷记录`" :width="560">
+      <div class="history">
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="!sessions.length" class="history-empty">还没有{{ stage }}{{ subject }}的组卷记录。组卷后会自动保存在这里，只有你自己能看到。</p>
+        <div v-for="s in sessions" :key="s.id" class="session" :class="{ current: s.id === sessionId }">
+          <button class="session-main" :disabled="!!opening" @click="openSession(s.id)">
+            <b>{{ s.title }}</b>
+            <span v-if="s.preview">{{ s.preview }}</span>
+            <small>{{ s.turns }} 轮对话 · {{ s.questionCount }} 题 · {{ s.total }} 分 · {{ when(s.updatedAt) }}</small>
+            <LoadingState v-if="opening === s.id" compact label="正在打开…" />
+          </button>
+          <span class="session-ops">
+            <button class="btn-link" @click="renameSession(s)">重命名</button>
+            <button class="btn-link danger" @click="removeSession(s)">删除</button>
+          </span>
+        </div>
+      </div>
+    </ModalDialog>
   </main>
 </template>
 
 <style scoped>
-.compose { width: 100%; padding-top: 20px; padding-bottom: 48px; display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.compose { width: 100%; padding-top: 20px; padding-bottom: 48px; }
+.compose.started { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
 
-/* 左侧对话 */
-.chat { flex: 1 1 360px; min-width: 0; max-width: 420px; padding: 16px; display: flex; flex-direction: column; gap: 12px; height: calc(100vh - var(--sticky-top) - 20px); min-height: 480px; }
+/* 开始：居中的对话框 */
+.chat { width: 100%; max-width: 720px; margin: 0 auto; padding: clamp(24px, 11vh, 120px) 0 24px; display: flex; flex-direction: column; gap: 12px; }
+.hello { text-align: center; margin-bottom: 14px; }
+.hello p { margin: 0 0 8px; font-size: 13px; color: var(--c-primary); }
+.hello h1 { margin: 0; font-size: clamp(24px, 4vw, 32px); font-weight: 600; line-height: 1.35; text-wrap: balance; }
+
+/* 发送后：左侧对话 */
+.chat.card { flex: 1 1 360px; min-width: 0; max-width: 420px; margin: 0; padding: 16px; height: calc(100vh - var(--sticky-top) - 20px); min-height: 480px; }
 .chat-head { display: flex; align-items: baseline; justify-content: space-between; }
 .chat-body { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; margin: 0 -6px; padding: 0 6px; }
-.intro p { margin: 0 0 12px; font-size: 13px; line-height: 1.7; color: var(--c-text-3); }
 .head-actions { display: flex; gap: 14px; }
 .session-title { margin: -6px 0 0; font-size: 12px; color: var(--c-text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent { margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
-.recent-label { font-size: 12px; color: var(--c-text-4); }
-.recent-item { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; text-align: left; border: 1px solid var(--c-border); background: var(--c-surface); border-radius: var(--r-md); padding: 8px 10px; font-size: 13px; color: var(--c-text-2); }
+
+/* 输入框：文字在上，设置与发送在下 */
+.composer { border: 1px solid var(--c-border); border-radius: 18px; background: var(--c-surface); box-shadow: var(--shadow-md); transition: border-color var(--dur) ease; }
+.composer:focus-within { border-color: var(--c-primary-line); }
+.card .composer { border-radius: var(--r-lg); box-shadow: none; }
+.composer textarea {
+  display: block; width: 100%; resize: none; field-sizing: content; min-height: 84px; max-height: 200px; border: none; outline: none; box-shadow: none; background: transparent;
+  padding: 16px 18px 6px; font: inherit; font-size: 15px; line-height: 1.7; color: var(--c-ink);
+}
+.card .composer textarea { min-height: 62px; padding: 10px 12px 4px; font-size: 14px; }
+.composer textarea::placeholder { color: var(--c-text-4); }
+.toolbar { display: flex; align-items: flex-end; gap: 10px; padding: 6px 10px 10px 16px; }
+.card .toolbar { padding: 4px 8px 8px 12px; }
+.settings { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 13px; color: var(--c-text-3); }
+.settings label { display: flex; align-items: center; gap: 6px; min-height: 32px; white-space: nowrap; }
+.settings .model { min-width: 0; max-width: 100%; }
+.settings select, .settings input[type=number] { height: 28px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--c-paper); color: var(--c-text-2); font: inherit; }
+.settings select { min-width: 0; max-width: 220px; padding: 0 6px; text-overflow: ellipsis; }
+.settings input[type=number] { width: 58px; padding: 0 4px; text-align: center; }
+.settings select:hover:not(:disabled), .settings input[type=number]:hover:not(:disabled) { border-color: var(--c-border-strong); }
+.settings .diff input { width: 110px; accent-color: var(--c-primary); }
+.settings .diff span { font-size: 12px; }
+.go { flex-shrink: 0; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: none; border-radius: var(--r-full); background: var(--c-primary); color: #fff; transition: background-color var(--dur-fast) ease, opacity var(--dur-fast) ease; }
+.go:hover:not(:disabled) { background: var(--c-primary-dark); }
+.go:disabled { opacity: .4; cursor: default; }
+.go.stop { background: var(--c-inverse); }
+.go svg { width: 20px; height: 20px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hint { margin: -2px 0 0; font-size: 12px; line-height: 1.6; color: var(--c-text-4); }
+.hello ~ .hint { text-align: center; }
+.error { margin: 0; font-size: 13px; color: var(--c-hard); }
+
+.examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+.example { border: 1px solid var(--c-border); background: var(--c-surface); color: var(--c-text-2); border-radius: 18px; padding: 7px 14px; font-size: 13px; line-height: 1.55; text-align: left; }
+.example:hover { border-color: var(--c-primary-line); color: var(--c-primary); background: var(--c-primary-tint); }
+.recent { margin-top: 22px; display: flex; flex-direction: column; }
+.recent-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 10px 6px; font-size: 12px; color: var(--c-text-4); }
+.recent-head .btn-link { font-size: 12px; }
+.recent-item { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; text-align: left; border: none; border-top: 1px solid var(--c-divider); background: transparent; padding: 10px; font-size: 14px; color: var(--c-text-2); }
 .recent-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-item small { flex-shrink: 0; color: var(--c-text-4); font-size: 12px; }
-.recent-item:hover { border-color: var(--c-primary-line); color: var(--c-primary); }
-.recent .btn-link { align-self: flex-start; }
-.history { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 8px; margin: 0 -6px; padding: 0 6px; }
+.recent-item:hover { color: var(--c-primary); }
+
+/* 组卷记录弹窗 */
+.history { display: flex; flex-direction: column; gap: 8px; }
 .history-empty { margin: 8px 0; font-size: 13px; line-height: 1.7; color: var(--c-text-3); }
 .session { border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface); }
 .session.current { border-color: var(--c-primary-line); background: var(--c-primary-tint); }
@@ -395,45 +459,21 @@ function toBasket() {
 .session-main:hover b { color: var(--c-primary); }
 .session-ops { display: flex; justify-content: flex-end; gap: 14px; padding: 0 12px 8px; }
 .session-ops .danger { color: var(--c-danger); }
-.examples { display: flex; flex-direction: column; gap: 8px; }
-.example {
-  text-align: left; border: 1px dashed var(--c-primary-line); background: var(--c-surface-2); color: var(--c-text-2);
-  border-radius: var(--r-md); padding: 8px 10px; font-size: 13px; line-height: 1.5;
-}
-.example:hover { border-color: var(--c-primary); color: var(--c-primary); }
 .msg { max-width: 88%; padding: 8px 12px; border-radius: var(--r-md); font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; background: var(--c-primary); color: #fff; }
 .msg.assistant { align-self: flex-start; background: var(--c-paper); color: var(--c-text-2); }
 .msg.pending { color: var(--c-text-4); white-space: normal; }
 .steps { margin: 6px 0 0; padding-left: 18px; list-style: decimal; font-size: 12px; line-height: 1.7; color: var(--c-text-4); overflow-wrap: anywhere; }
 .steps .latest { color: var(--c-primary); }
-.settings { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--c-text-3); border-top: 1px solid var(--c-divider); padding-top: 12px; }
-.settings label { display: flex; align-items: center; gap: 6px; }
-.settings .model { flex: 1 1 100%; }
-.settings select { max-width: 100%; min-height: 28px; border: 1px solid var(--c-border); border-radius: 4px; padding: 0 6px; background: var(--c-surface); color: var(--c-text-2); font: inherit; }
-.settings input[type=number] { width: 60px; height: 28px; border: 1px solid var(--c-border); border-radius: 4px; padding: 0 6px; text-align: center; font-family: inherit; }
-.settings .diff { flex: 1; min-width: 200px; }
-.settings .diff input { flex: 1; accent-color: var(--c-primary); }
-.settings .diff span { width: 72px; font-size: 12px; }
-.input { display: flex; gap: 8px; align-items: stretch; }
-.input textarea {
-  flex: 1; resize: none; border: 1px solid var(--c-border); border-radius: var(--r-md); padding: 8px 10px;
-  font: inherit; font-size: 13px; line-height: 1.6; color: var(--c-ink);
-}
-.input textarea:focus { outline: none; border-color: var(--c-primary); }
-.input .btn { height: auto; padding: 0 16px; }
-.input .btn:disabled, .result-head .btn:disabled { opacity: .5; cursor: default; }
-.hint { margin: -4px 0 0; font-size: 12px; color: var(--c-text-4); }
-.error { margin: 0; font-size: 12px; color: var(--c-hard); }
 
 /* 右侧试卷 */
 .result { flex: 999 1 520px; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 16px; }
 .empty { min-height: 360px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; color: var(--c-text-3); }
 .empty p { margin: 0; font-size: 15px; }
-.empty .muted { font-size: 13px; max-width: 360px; line-height: 1.7; }
 .result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .result-head h1 { margin: 0 0 8px; font-size: 22px; }
 .result-head .btn { padding: 0 20px; }
+.result-head .btn:disabled { opacity: .5; cursor: default; }
 .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 13px; color: var(--c-text-3); }
 .done-steps { font-size: 13px; color: var(--c-text-3); }
 .done-steps summary { cursor: pointer; width: fit-content; }
@@ -446,7 +486,7 @@ function toBasket() {
 .q-stem { font-size: 15px; line-height: 1.8; }
 .no { font-weight: 600; }
 .score { color: var(--c-text-3); font-size: 13px; margin-right: 4px; }
-.options { display: flex; flex-wrap: wrap; gap: 4px 28px; font-size: 15px; line-height: 1.8; padding-left: 1.6em; }
+.options { gap: 4px 28px; font-size: 15px; line-height: 1.8; padding-left: 1.6em; }
 .options b { font-weight: 400; }
 .images img { max-width: 280px; max-height: 200px; }
 .q-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--c-text-4); }
@@ -458,7 +498,7 @@ function toBasket() {
 .hard { color: var(--c-hard); }
 
 @media (max-width: 900px) {
-  .chat { max-width: none; height: auto; min-height: 0; position: static; }
+  .chat.card { max-width: none; height: auto; min-height: 0; position: static; }
   .chat-body { max-height: 360px; }
 }
 </style>

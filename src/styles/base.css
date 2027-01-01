@@ -114,16 +114,16 @@ button { cursor: pointer; }
 @media (max-width: 1180px) { :root { --sticky-top: 124px; } }
 .sticky-side { position: sticky; top: var(--sticky-top); }
 
-/* 语文、英语题的选项：按最长选项每行排 4 / 2 / 1 个（utils/subject.ts optionCols），折行时悬挂缩进。
+/* 题目卡片的选项：两行两列，较长的选项（cols-1）每行一个；分档见 utils/subject.ts optionCols，折行时悬挂缩进。
+   窄屏下只有短选项（cols-4）保持两列。试卷排版（PaperBlock）另按版心宽度排 4 / 2 / 1 列。
    类名写两遍以盖过各组件 scoped 样式里的 grid-template-columns */
 .opt-fixed.opt-fixed { display: grid; }
-.opt-fixed.opt-fixed.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.opt-fixed.opt-fixed.cols-4,
 .opt-fixed.opt-fixed.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .opt-fixed.opt-fixed.cols-1 { grid-template-columns: minmax(0, 1fr); }
 .opt-fixed > span { padding-left: 1.6em; text-indent: -1.6em; }
 .opt-fixed > span > .math-text { text-indent: 0; }
 @media (max-width: 640px) {
-  .opt-fixed.opt-fixed.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .opt-fixed.opt-fixed.cols-2 { grid-template-columns: minmax(0, 1fr); }
 }
 /* 英语题的题号、选项标号用西文字体 */

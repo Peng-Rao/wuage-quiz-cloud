@@ -33,8 +33,8 @@ const pct = (v: number) => Math.round(v * 100) + '%'
         </div>
         <div class="stem serif" :class="`lay-${layoutOf(subj(s))}`"><MathText :text="s.stem" :subject="subj(s)" /></div>
         <div
-          v-if="s.options.length" class="opts serif"
-          :class="[`lay-${layoutOf(subj(s))}`, layoutOf(subj(s)) !== 'plain' && ['opt-fixed', `cols-${optionCols(s.options)}`]]"
+          v-if="s.options.length" class="opts opt-fixed serif"
+          :class="[`lay-${layoutOf(subj(s))}`, `cols-${optionCols(s.options)}`]"
         >
           <span v-for="(o, i) in s.options" :key="i"><b>{{ optionLabel(layoutOf(subj(s)), i) }}</b><MathText :text="o" :subject="subj(s)" /></span>
         </div>
@@ -62,7 +62,7 @@ const pct = (v: number) => Math.round(v * 100) + '%'
 .kps { display: flex; flex-wrap: wrap; gap: 6px; }
 .kps span { font-size: 12px; color: var(--c-text-2); background: var(--c-paper); border-radius: 4px; padding: 1px 8px; }
 .stem { font-size: 14.5px; line-height: 1.8; }
-.opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 2px 14px; font-size: 14px; }
+.opts { gap: 2px 14px; font-size: 14px; }
 .opts b { font-weight: 400; }
 .ans { margin: 0; font-size: 13px; color: var(--c-text-2); }
 .ans b { color: var(--c-primary-dark); font-weight: 600; }
