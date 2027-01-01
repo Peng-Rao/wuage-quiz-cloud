@@ -8,7 +8,8 @@ import pytest
 from app.config import get_settings
 import re
 
-from app.pipeline import difficulty, knowledge
+from app.db import DraftQuestion
+from app.pipeline import answer, difficulty, knowledge
 from app.pipeline.classify import rule_title
 from app.pipeline.knowledge import _clean, kp_id
 
@@ -45,6 +46,12 @@ def paper(client, chapter_tree):  # noqa: F811
     from app.pipeline.knowledge import _items
     assert _items({"questions": [{"no": 1}, "x"]}) == [{"no": 1}] == _items([{"no": 1}])
     assert _items({"other": []}) == [] == _items("x")
+
+
+def test_payload_with_more_than_eight_options():
+    """选词填空等题的选项可能超过 8 个。"""
+    q = DraftQuestion(no=1, type="填空题", score=10, stem="选词填空", material=None, options=list("abcdefghij"), images=[])
+    assert "J．j" in knowledge._payload([q]) and "J．j" in answer._question_payload(q)
 
 
 def test_question_source(client, paper):  # noqa: F811

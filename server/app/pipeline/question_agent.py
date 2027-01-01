@@ -31,7 +31,7 @@ from .calculator import calculate
 from .llm import LLMError, describe, prompt, structured
 from .outputs import AnswerOutput, Lenient
 from .segment import QTYPES
-from .typeset import canonical, changed_content, lint, tidy
+from .typeset import canonical, changed_content, lint, same_content, tidy
 from .vision import image_inputs, region_inputs
 
 log = logging.getLogger(__name__)
@@ -406,8 +406,8 @@ class QuestionAgent:
         blind = self._blind
         text = question_text(qtype, stem, options, self.item.material)
         if paper:
-            # 原卷答案只整理排版，不替换
-            if answer != paper and not changed_content(paper, answer) and not lint(answer):
+            # 原卷答案只整理排版，不替换；文字有任何出入都保留原样
+            if answer != paper and same_content(paper, answer) and not lint(answer):
                 out.answer = answer
                 if "排版" not in out.changes:
                     out.changes.append("排版")

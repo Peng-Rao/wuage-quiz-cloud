@@ -57,7 +57,7 @@ def _question_payload(q: DraftQuestion | BankQuestion, with_images: int = 0) -> 
     lines = ([f"阅读材料：\n{q.material}"] if q.material else []) + [f"题型：{q.type}", f"题干：{q.stem}"]
     if q.options:
         lines.append("选项：")
-        lines += [f"{LETTERS[i]}．{o}" for i, o in enumerate(q.options)]
+        lines += [f"{chr(65 + i)}．{o}" for i, o in enumerate(q.options)]
     if with_images:
         lines.append(f"（本题配图 {with_images} 张，按顺序附在后面）")
     elif q.images:

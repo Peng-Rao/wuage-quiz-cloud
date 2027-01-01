@@ -3,6 +3,7 @@
 - canonical()：把文本化为只剩数字、运算符、字母、汉字的序列，去掉排版差异（空白、标点、全半角、LaTeX 命令、上下标写法），
   「x²」「x^2」「$x^{2}$」得到相同结果。
 - changed_content()：比较排版前后的 canonical，数字或运算符有出入、文字相差较多时说明原因；Agent 据此修正后重新提交。
+- same_content()：内容完全相同，没有丢失上下标、根号等，用于不允许改写的原卷答案。
 - lint()：页面（KaTeX + 纯文本）无法正确显示的写法：$ 不成对、花括号不配对、公式没有用 $ 包裹、Markdown 标记等。
 """
 
@@ -76,6 +77,23 @@ def changed_content(before: str, after: str, *, removed: list[str] | None = None
     if ratio < STRICT_RATIO:
         return f"文字与原文不一致（相似度 {ratio:.0%}）：{_diff(Counter(a), Counter(b))}"
     return None
+
+
+_SCRIPT_RE = re.compile(r"[_^]\s*(\{[^{}]*\}|\\[a-zA-Z]+|[^\s{}\\])|([⁰¹²³⁴-⁹⁺⁻ⁿ₀-₉₊₋]+)")
+# canonical() 不比较、但丢失后含义会变的写法
+_MARKS = {"根号": r"√|\\sqrt", "分数线": r"[/／½⅓¼]|\\[dt]?frac", "度": r"[°℃]|\\circ", "百分号": r"[%％]",
+          "无穷": r"∞|\\infty", "并集": r"∪|\\cup", "交集": r"∩|\\cap"}
+
+
+def _marks(text: str) -> Counter:
+    """上下标中的字符，以及根号、分数线等符号的个数。"""
+    scripts = Counter(x for m in _SCRIPT_RE.finditer(text) for x in "".join(canonical(m[1] or m[2])))
+    return scripts + Counter({name: len(re.findall(p, text)) for name, p in _MARKS.items()})
+
+
+def same_content(before: str, after: str) -> bool:
+    """只有排版不同：文字、数字、运算符及其顺序一致，原有的上下标、根号、分数线等没有丢失。"""
+    return canonical(before) == canonical(after) and not _marks(before) - _marks(after)
 
 
 # ---------------- 整理与检查 ----------------

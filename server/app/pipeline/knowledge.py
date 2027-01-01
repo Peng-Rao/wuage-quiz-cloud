@@ -78,7 +78,7 @@ def _clean(name: Any) -> str:
 def _payload(qs: list[DraftQuestion]) -> str:
     rows = []
     for q in qs:
-        opts = "；".join(f"{'ABCDEFGH'[i]}．{o}" for i, o in enumerate(q.options))
+        opts = "；".join(f"{chr(65 + i)}．{o}" for i, o in enumerate(q.options))
         head = f"第 {q.no} 题（{q.type}，{q.score:g} 分{'，含配图' if q.images else ''}）"
         material = f"（阅读材料：{q.material[:300]}…）" if q.material else ""
         rows.append(f"{head}：{material}{q.stem[:400]}" + (f"\n选项：{opts[:200]}" if opts else ""))

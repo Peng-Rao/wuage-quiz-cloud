@@ -3,7 +3,7 @@
 import pytest
 
 from app.pipeline.calculator import calculate
-from app.pipeline.typeset import canonical, changed_content, lint, tidy
+from app.pipeline.typeset import canonical, changed_content, lint, same_content, tidy
 
 
 @pytest.mark.parametrize("before,after", [
@@ -23,6 +23,22 @@ def test_layout_changes_are_allowed(before, after):
 ])
 def test_content_changes_are_rejected(before, after):
     assert changed_content(before, after)
+
+
+@pytest.mark.parametrize("before,after,same", [
+    ("①. ﹣64 ②. （﹣1）$^{n}$$^{+1}$n$^{2}$+3", "（1）$-64$；（2）$(-1)^{n+1}n^2+3$", True),
+    ("3.61×10$^{8}$", r"$3.61\times10^{8}$", True),
+    ("80$^{\\circ}$，x²", "$80°$，$x^2$", True),
+    ("$\\frac{1}{2}$", "$\\dfrac{1}{2}$", True),
+    ("Fe$_{2}$O$_{3}$+3H$_{2}$", "Fe2O3+3H2", False),
+    ("$\\sqrt{39}$米", "39米", False),
+    ("80°", "80", False),
+    ("$\\frac{1}{2}$", "1，2", False),
+    ("普通豆沙饼的单价是2元，蛋黄豆沙饼的单价是4元", "普通豆沙月饼的单价是2元，蛋黄豆沙月饼的单价是4元", False),
+    ("（1）$EF=8$", "（1）$EF=8$米", False),
+])
+def test_same_content_for_paper_answers(before, after, same):
+    assert same_content(before, after) is same
 
 
 def test_only_noise_can_be_removed():
