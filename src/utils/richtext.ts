@@ -166,6 +166,23 @@ export function parseRich(text: string, layout: 'zh' | 'en'): Line[] {
   })
 }
 
+// ---------- 中文与公式的间距 ----------
+
+const HAN = String.raw`\p{Script=Han}`
+/** 直接写在文字里的字母、数字与数学符号（没有用 $ 标成公式）；∠、负号等只出现在开头，°、% 等只出现在末尾 */
+const SYM = String.raw`A-Za-z0-9\u0370-\u03ff=<>≤≥≠≈≌∽±+√∞`
+const HAN_SYM_RE = new RegExp(`(${HAN})(?=[${SYM}]|[∠△▱⊙−-][A-Za-z0-9])`, 'gu')
+const SYM_HAN_RE = new RegExp(`([${SYM}°℃%‰′″²³])(?=${HAN})`, 'gu')
+const HAN_END_RE = new RegExp(`${HAN}$`, 'u')
+const HAN_START_RE = new RegExp(`^${HAN}`, 'u')
+
+/** 汉字与字母、数字、数学符号之间补一个空格。只影响显示，不改题目原文；标点旁不加，原有空格由浏览器合并 */
+export const spaceText = (s: string) => s.replace(HAN_SYM_RE, '$1 ').replace(SYM_HAN_RE, '$1 ')
+
+/** 行内公式与前后紧邻的汉字之间补一个空格 */
+const spaceMath = (html: string, before = '', after = '') =>
+  (HAN_END_RE.test(before) ? ' ' : '') + html + (HAN_START_RE.test(after) ? ' ' : '')
+
 // ---------- 渲染 HTML ----------
 
 const escapeHtml = (s: string) =>
@@ -174,10 +191,19 @@ const escapeHtml = (s: string) =>
 export const renderTex = (tex: string, display: boolean) =>
   katex.renderToString(tex, { throwOnError: false, strict: 'ignore', displayMode: display, output: 'html' })
 
-function inlineHtml(x: Inline): string {
+/** 数学、理化等学科：只渲染公式并补间距 */
+export const renderPlain = (text: string) => splitMath(text).map((s, i, all) => {
+  if (!s.math) return escapeHtml(spaceText(s.text))
+  const html = renderTex(s.text, s.display)
+  const textAt = (j: number) => (all[j]?.math ? '' : all[j]?.text)
+  return s.display ? html : spaceMath(html, textAt(i - 1), textAt(i + 1))
+}).join('')
+
+function inlineHtml(x: Inline, i: number, all: Inline[]): string {
+  const textAt = (j: number) => (all[j]?.kind === 'text' ? (all[j] as { text: string }).text : '')
   switch (x.kind) {
     case 'text': return escapeHtml(x.text)
-    case 'math': return renderTex(x.tex, x.display)
+    case 'math': return x.display ? renderTex(x.tex, true) : spaceMath(renderTex(x.tex, false), textAt(i - 1), textAt(i + 1))
     case 'ipa': return `<span class="ipa">${escapeHtml(x.text)}</span>`
     case 'blank': return `<span class="blank${x.label ? ' no' : ''}" style="min-width:${x.width}em">${x.label ? escapeHtml(x.label) : ''}</span>`
   }
