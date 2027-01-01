@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import BrandLogo from './BrandLogo.vue'
-import { STAGES } from '@/data/constants'
+import { useStageSubjects } from './subjects'
 import { useAppStore } from '@/stores/app'
 import { useBasketStore } from '@/stores/basket'
 import { THEME_LABELS, cycleTheme, themePref } from '@/utils/theme'
@@ -14,7 +14,6 @@ const logoutError = ref('')
 async function logout() {
   try { await auth.logout() } catch { logoutError.value = '退出失败，请重试' }
 }
-const availableStages = computed(() => Object.fromEntries(Object.entries(STAGES).map(([stage, subjects]) => [stage, subjects.filter(s => auth.isAdmin || auth.user?.subjects.includes(s))]).filter(([, subjects]) => (subjects as string[]).length)))
 const app = useAppStore()
 const { stage, subject } = storeToRefs(app)
 const basket = useBasketStore()
@@ -33,7 +32,12 @@ const NAV = computed(() => [
   ...(auth.isAdmin ? [{ to: '/admin', label: '管理后台' }] : []),
 ])
 
+const { stages: availableStages, refresh: refreshSubjects } = useStageSubjects(() => isActive('/upload'))
 const open = ref(false)
+function toggle() {
+  open.value = !open.value
+  if (open.value) void refreshSubjects()
+}
 const picker = ref<HTMLElement>()
 
 function pick(s: string, sub: string) {
@@ -78,7 +82,7 @@ onBeforeUnmount(() => {
       <BrandLogo />
 
       <div ref="picker" class="picker">
-        <button class="picker-btn" :aria-expanded="open" @click="open = !open">
+        <button class="picker-btn" :aria-expanded="open" @click="toggle">
           <span class="stage">{{ stage }}</span><span>{{ subject }}</span><span class="caret" :class="{ up: open }">▼</span>
         </button>
         <div v-if="open" class="picker-pop">
