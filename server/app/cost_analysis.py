@@ -3,6 +3,7 @@
 - 日期按北京时间划分（与峰谷计价一致），区间含首尾两天。
 - 金额只统计主货币（与 summarize 一致：多种货币时取金额最大的），其余货币或缺单价的调用计入 unpriced_calls。
 - 早期调用没有记录账号、学科时，按所属解析任务的上传者与学科补齐。
+- 仍没有账号的调用（批量导入、题库巡检等系统任务）计入管理员，见 system_owner。
 """
 
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import Settings, get_settings
-from .db import AiUsage, DraftQuestion, ParseJob, User
+from .db import AiUsage, ConsoleAccount, DraftQuestion, ParseJob, User
 from .pricing import BEIJING, CODES, SOURCE_PEAK, billing_source, is_peak
 from .schemas import CostAnalysis, CostBreakdown, CostDay, CostHour, CostJob
 from .usage import cost_of, currency_of, job_subject, summarize
@@ -39,6 +40,16 @@ def _r(v: float) -> float:
     return round(v, 6)
 
 
+def system_owner(s: Session) -> tuple[str, str]:
+    """系统任务的费用计入谁名下，返回 (账号 id, 名字)：管理后台的 root 账号；有同名的题库管理员时用其账号 id，两部分合并显示。"""
+    name = s.scalar(select(ConsoleAccount.display_name).where(ConsoleAccount.is_root, ConsoleAccount.active)
+                    .order_by(ConsoleAccount.created_at).limit(1))
+    if name is None:
+        return "", "未关联账号"
+    uid = s.scalar(select(User.id).where(User.role == "admin", User.active, User.display_name == name).limit(1))
+    return uid or "", name
+
+
 def analyze(s: Session, school_id: str, start: date, end: date, settings: Settings | None = None) -> CostAnalysis:
     settings = settings or get_settings()
     days = (end - start).days + 1
@@ -63,15 +74,18 @@ def analyze(s: Session, school_id: str, start: date, end: date, settings: Settin
     ).all()) if job_ids else {}
 
     # 早期调用未记录账号 / 学科：按解析任务补齐
-    def user_of(r: AiUsage) -> str | None:
+    owner_id, owner_name = system_owner(s)
+
+    def user_of(r: AiUsage) -> str:
         job = jobs.get(r.job_id) if r.job_id else None
-        return r.user_id or (job.owner_id if job else None)
+        return r.user_id or (job.owner_id if job else None) or owner_id
 
     def subject_of(r: AiUsage) -> str | None:
         return r.subject or job_subject(jobs.get(r.job_id) if r.job_id else None)
 
     user_ids = {u for r in rows if (u := user_of(r))}
     names = {u.id: u.display_name for u in s.scalars(select(User).where(User.id.in_(user_ids)))} if user_ids else {}
+    names[owner_id] = owner_name
 
     # ---- 日趋势（补齐没有调用的日期）----
     by_day: dict[str, list[AiUsage]] = {(start + timedelta(days=i)).isoformat(): [] for i in range(days)}
@@ -124,7 +138,7 @@ def analyze(s: Session, school_id: str, start: date, end: date, settings: Settin
 
     by_purpose = group(lambda r: r.purpose, lambda k: k)
     by_model = group(lambda r: r.model, lambda k: k, lambda r: r.provider)
-    by_user = group(lambda r: user_of(r) or "", lambda k: names.get(k, "已删除账号") if k else "未关联账号")
+    by_user = group(user_of, lambda k: names.get(k, "已删除账号"))
     by_subject = group(lambda r: subject_of(r) or "", lambda k: k or "未识别学科")
 
     # ---- 费用最高的试卷 ----
@@ -138,7 +152,7 @@ def analyze(s: Session, school_id: str, start: date, end: date, settings: Settin
         job = jobs[jid]
         top_jobs.append(CostJob(
             id=jid, file_name=job.file_name, status=job.status,
-            owner=names.get(job.owner_id) if job.owner_id else None, subject=job_subject(job),
+            owner=names.get(job.owner_id) if job.owner_id else owner_name, subject=job_subject(job),
             pages=job.page_count, questions=questions.get(jid, 0), calls=len(rs),
             total_tokens=sum(r.prompt_tokens + r.completion_tokens for r in rs if r.provider == "llm"),
             cost=_r(total(rs)), created_at=job.created_at,

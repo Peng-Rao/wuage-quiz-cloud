@@ -6,7 +6,7 @@ from sqlalchemy import delete
 
 from app.config import Settings
 from app.cost_analysis import analyze
-from app.db import AiUsage, DraftQuestion, ParseJob, SessionLocal, User
+from app.db import AiUsage, ConsoleAccount, DraftQuestion, ParseJob, SessionLocal, User
 from app.main import app
 from app.pricing import BEIJING
 from app.usage import attribute, current_actor, current_job, record
@@ -95,6 +95,28 @@ def test_analyze(seeded):
     assert a.billing_source == "tencent" and [h.hour for h in a.hourly if h.peak] == [9, 10, 11, 14, 15, 16, 17]
     assert a.hourly[10].cost == pytest.approx(2.0) and a.hourly[3].calls == 1
     assert a.peak_cost_share == pytest.approx(2.5 / 4.4, abs=1e-4)
+
+
+def test_system_usage_counts_toward_the_root_admin(seeded):
+    """没有账号的调用（批量导入、巡检）显示为管理员；管理员另有题库账号时合并为一行。"""
+    root = ConsoleAccount(id="cost-root", email="cost-root@example.com", display_name="李管理", password_hash="x",
+                          is_root=True, created_at=datetime(2000, 1, 1, tzinfo=BEIJING))
+    with SessionLocal() as s:
+        s.add(root)
+        s.commit()
+    try:
+        with SessionLocal() as s:
+            users = {b.key: (b.label, b.calls) for b in analyze(s, SCHOOL, date(2026, 3, 2), date(2026, 3, 4)).by_user}
+            assert users == {USER: ("王老师", 4), "": ("李管理", 2)}
+            user = s.get(User, USER)
+            user.display_name, user.role = "李管理", "admin"
+            s.commit()
+            [only] = analyze(s, SCHOOL, date(2026, 3, 2), date(2026, 3, 4)).by_user
+            assert (only.key, only.label, only.calls) == (USER, "李管理", 6)
+    finally:
+        with SessionLocal() as s:
+            s.execute(delete(ConsoleAccount).where(ConsoleAccount.id == "cost-root"))
+            s.commit()
 
 
 def test_record_attributes_job_owner_and_actor(seeded):
