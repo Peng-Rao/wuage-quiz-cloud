@@ -41,7 +41,6 @@ async function submit() {
       <input id="password" v-model="password" type="password" autocomplete="current-password" required maxlength="128" placeholder="请输入密码">
       <p v-if="error || c.error" class="error" role="alert">{{ error || c.error }}</p>
       <button class="btn btn-primary submit" :disabled="busy">{{ busy ? '登录中…' : '登 录' }}</button>
-      <p class="help">忘记密码请联系 root 账号重置；root 账号可在服务器上运行<br><code>python -m app.create_root</code> 创建。</p>
       <a class="back" href="/">← 返回题库</a>
     </form>
   </main>
@@ -59,13 +58,11 @@ async function submit() {
 .brand b { display: block; color: var(--c-primary); letter-spacing: 1px; }
 .brand small { display: block; font-size: 12px; color: var(--c-text-3); margin-top: 2px; }
 h1 { font-size: 22px; margin: 0 0 8px; }
-.intro, .help { color: var(--c-text-3); font-size: 13px; line-height: 1.7; margin: 0; }
+.intro { color: var(--c-text-3); font-size: 13px; line-height: 1.7; margin: 0; }
 label { display: block; margin: 20px 0 8px; font-size: 14px; }
 input { width: 100%; padding: 11px 12px; border: 1px solid var(--c-border); border-radius: var(--r-sm); background: var(--c-paper); color: var(--c-ink); font-size: 14px; }
 .error { color: var(--c-danger); font-size: 13px; margin: 14px 0 0; }
 .submit { width: 100%; margin-top: 24px; }
-.help { margin-top: 18px; font-size: 12px; }
-code { font-size: 12px; background: var(--c-paper-2); padding: 1px 5px; border-radius: 4px; }
 .back { display: inline-block; margin-top: 18px; font-size: 13px; color: var(--c-text-3); }
 @media (max-width: 480px) { .panel { padding: 24px 20px; } }
 </style>
