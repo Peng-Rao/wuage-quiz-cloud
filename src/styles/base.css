@@ -114,7 +114,7 @@ button { cursor: pointer; }
 @media (max-width: 1180px) { :root { --sticky-top: 124px; } }
 .sticky-side { position: sticky; top: var(--sticky-top); }
 
-/* 语文、英语题的选项：按最长选项每行排 4 / 2 / 1 个（utils/subject.ts optionCols），折行时悬挂缩进。
+/* 语文、英语题与解析核对页的选项：按最长选项每行排 4 / 2 / 1 个（utils/subject.ts optionCols），折行时悬挂缩进。
    类名写两遍以盖过各组件 scoped 样式里的 grid-template-columns */
 .opt-fixed.opt-fixed { display: grid; }
 .opt-fixed.opt-fixed.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
