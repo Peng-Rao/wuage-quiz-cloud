@@ -5,7 +5,7 @@ import { bankApi, type PaperSummary } from '@/api/bank'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useBasketStore } from '@/stores/basket'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 const auth = useAuthStore()
 const app = useAppStore()
 const basket = useBasketStore()

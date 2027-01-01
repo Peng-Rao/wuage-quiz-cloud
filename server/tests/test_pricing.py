@@ -6,10 +6,10 @@ import httpx
 import pytest
 from sqlalchemy import delete, select
 
-from app import pricing, usage
+from app.ai import pricing, usage
 from app.config import Settings, get_settings
 from app.db import AiUsage, AppMeta, ModelPrice, SessionLocal
-from app.pricing import cost_for, parse_aliyun, parse_openrouter, price_at, refresh
+from app.ai.pricing import cost_for, parse_aliyun, parse_openrouter, price_at, refresh
 
 from .test_api import client  # noqa: F401
 

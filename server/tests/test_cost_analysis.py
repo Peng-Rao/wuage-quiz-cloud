@@ -5,11 +5,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
 from app.config import Settings
-from app.cost_analysis import analyze
+from app.ai.cost_analysis import analyze
 from app.db import AiUsage, ConsoleAccount, DraftQuestion, ParseJob, SessionLocal, User
 from app.main import app
-from app.pricing import BEIJING
-from app.usage import attribute, current_actor, current_job, record
+from app.ai.pricing import BEIJING
+from app.ai.usage import attribute, current_actor, current_job, record
 
 SCHOOL = "cost-test"
 JOB = "costjob00000001"

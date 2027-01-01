@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.pipeline import llm
+from app.ai import llm
 from app.pipeline.classify import rule_classify, rule_school
 from app.pipeline.parsers.base import SourceFile
 from app.pipeline.parsers.lite import LiteParser
@@ -453,7 +453,7 @@ def test_section_header_scores(header, each, total, count, special, per_blank):
 def test_rescore_existing_drafts():
     """已入库的旧结果（解答题默认 12 分）按试卷大题总分重算；试卷标注的分值保留。"""
     from types import SimpleNamespace
-    from app.rescore import rescore
+    from app.cli.rescore import rescore
     us = fujian_math_units()
     blocks = [SimpleNamespace(id=u.id, seq=u.seq, page=1, bbox=[0, 0, 1, 1], type="text", content=u.text) for u in us]
     rule = rule_segment(us, with_answer=False)
@@ -466,7 +466,7 @@ def test_rescore_existing_drafts():
 def test_rescore_is_stable():
     """重算结果再重算不变：与大题总分一致的分值不被整卷满分（与大题合计不符时）再次下调。"""
     from types import SimpleNamespace
-    from app.rescore import rescore
+    from app.cli.rescore import rescore
     us = fujian_math_units()
     us[1] = Unit(us[1].id, us[1].seq, 1, "text", "（试卷满分：130分 考试时间：120分钟）")  # 与大题合计 150 不符
     blocks = [SimpleNamespace(id=u.id, seq=u.seq, page=1, bbox=[0, 0, 1, 1], type="text", content=u.text) for u in us]

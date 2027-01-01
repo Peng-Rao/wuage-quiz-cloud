@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import httpx2
 
-from app.pipeline import llm
+from app.ai import llm
 
 Handler = Callable[[httpx.Request], "httpx.Response | Awaitable[httpx.Response]"]
 
@@ -90,3 +90,12 @@ def mock_llm(monkeypatch, handler: Handler) -> None:  # noqa: ANN001
     t = httpx2.MockTransport(bridge)
     t.httpx_handler = handler  # type: ignore[attr-defined]  # 供其他测试包一层再调用
     monkeypatch.setattr(llm, "transport", t)
+
+
+def post_compose(client, body: dict[str, Any]) -> httpx.Response:  # noqa: ANN001
+    """调用流式的组卷接口，取最后的结果：出错时按 400 返回，便于和普通接口一样断言。"""
+    r = client.post("/api/compose/stream", json=body)
+    if r.status_code != 200:
+        return r
+    last = json.loads([x for x in r.text.splitlines() if x.strip()][-1])
+    return httpx.Response(200, json=last["result"]) if last["type"] == "result" else httpx.Response(400, json=last)

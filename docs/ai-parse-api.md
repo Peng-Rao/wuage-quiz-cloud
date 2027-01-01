@@ -1,7 +1,7 @@
 # 试卷解析接口契约
 
 前端类型定义：`src/api/parse/types.ts`（以此为准，本文档是其说明）。
-前端默认使用内存 mock（`src/api/parse/mock.ts`）；`npm run dev:api`（即 `VITE_PARSE_API=http`）切换为 `src/api/parse/http.ts`，对接 `server/` 中的实现（见 [server/README.md](../server/README.md)）。
+前端通过 `src/api/parse/http.ts` 对接 `server/` 中的实现（见 [server/README.md](../server/README.md)）。
 
 ## 约定
 
@@ -215,7 +215,7 @@ Agent 精修（或巡检修正）的记录，未精修时为 null：`{ changes, 
 
 ### 校本题库选题与试卷库
 
-前端类型见 `src/api/bank/types.ts`，与 `VITE_PARSE_API` 共用 mock / http 开关。
+前端类型见 `src/api/bank/types.ts`。
 
 - `nodeId`：知识点节点，含所有下级；逗号分隔多个时含任一即可。`chapterId`：教材章或节，题目知识点（含各级上级名称）属于该章节对应的知识点即归入。
 - `region`：省级地区（「北京 · 海淀」按「北京」）；`term`：学期 `上` / `下`（取自学年或试卷名称）；`paperType`：场景关键词，匹配试卷类型或名称。
@@ -245,4 +245,3 @@ Agent 精修（或巡检修正）的记录，未精修时为 null：`{ changes, 
 
 - 查重命中后的「合并到已有题」操作。
 - 轻量解析引擎（lite）不识别分式、矩阵等二维公式与图片中的公式，需要 MinerU。
-- mock 为内存存储，刷新页面后任务丢失（连接后端时刷新可恢复）。

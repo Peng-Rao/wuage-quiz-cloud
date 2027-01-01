@@ -7,12 +7,13 @@ from sqlalchemy import delete, select
 
 from app import runtime_settings
 from app.config import get_settings
-from app.console import create_root, ensure_root_from_env
+from app.accounts.console import create_root, ensure_root_from_env
 from app.db import (
     AiUsage, AppSetting, BankQuestion, ConsoleAccount, ConsoleAudit, ConsoleSession, DraftQuestion, LoginSession,
     LoginThrottle, ModelPrice, ParseJob, SessionLocal, User,
 )
 from app.main import app
+from app.services import current_school
 
 from .test_bank import _paper
 
@@ -217,6 +218,24 @@ def test_user_management_and_presence(root_client):
         assert not s.scalars(select(LoginSession).where(LoginSession.user_id == uid)).all()
 
 
+def test_subjects_lists_only_those_with_papers(root_client):
+    ids = []
+    with SessionLocal() as s:
+        for subject, status, kind in (("地理", "done", None), ("政治", "failed", None), ("历史", "done", "eval")):
+            ids.append(uuid.uuid4().hex)
+            s.add(ParseJob(id=ids[-1], school_id=current_school(), file_name="卷.pdf", file_count=1, file_size=1, file_type="pdf", file_keys=[], options={}, status=status, kind=kind,
+                           progress=100, stages=[], meta={"subject": subject}))
+        s.commit()
+    try:
+        found = root_client.get("/api/admin/subjects").json()
+        assert "地理" in found and not {"政治", "历史"} & set(found)
+        assert TestClient(app).get("/api/admin/subjects").status_code == 401
+    finally:
+        with SessionLocal() as s:
+            s.execute(delete(ParseJob).where(ParseJob.id.in_(ids)))
+            s.commit()
+
+
 def test_cannot_delete_last_app_admin(root_client):
     with SessionLocal() as s:
         admins = list(s.scalars(select(User).where(User.role == "admin", User.active.is_(True))))
@@ -251,7 +270,7 @@ def test_manual_prices_and_recompute(root_client, monkeypatch):
     assert root_client.post("/api/admin/prices", json={"provider": "llm", "model": model, "currency": "CNY",
                                                        "tiers": [{"input": -1, "output": 1}]}).status_code == 422
 
-    from app import pricing
+    from app.ai import pricing
     monkeypatch.setattr(pricing, "fetch_sources", lambda *a, **k: ({}, []))
     pricing.refresh()  # LLM_PRICES 不覆盖后台设置的单价
     with SessionLocal() as s:

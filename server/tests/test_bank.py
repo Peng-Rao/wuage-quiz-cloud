@@ -164,7 +164,7 @@ def _upload_job(s, meta: dict, stems: list[str], data: bytes) -> tuple[str, list
     """带真实文件的已解析任务（未入库），返回任务 id 与草稿题 id。"""
     from app.services import new_job
     from app.schemas import ParseOptions
-    from app.storage import get_store, new_upload_key
+    from app.files.storage import get_store, new_upload_key
 
     store = get_store()
     key = new_upload_key("paper.pdf")
@@ -252,7 +252,7 @@ def test_builtin_chapters_map_to_knowledge_tree():
     import json
     from pathlib import Path
 
-    from app.chapters import catalog
+    from app.bank.chapters import catalog
 
     kdir = Path(__file__).parent.parent / "app" / "data" / "knowledge"
     for v in catalog():

@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 
-from ... import pricing
+from ...ai import pricing
 from ...config import get_settings
-from ...console import audit, require
+from ...accounts.console import audit, require
 from ...db import AppMeta, ConsoleAccount, ModelPrice, SessionLocal
 from ...schemas import CostAnalysis, Model, ModelPriceOut, UsageOverview
 from ...services import current_school
-from ...usage import overview
+from ...ai.usage import overview
 from ..usage import model_prices
 
 router = APIRouter(prefix="/api/admin")
@@ -31,7 +31,7 @@ def usage_summary(days: int = Query(30, ge=1, le=365), _: ConsoleAccount = Depen
 @router.get("/usage/analysis", response_model=CostAnalysis)
 def usage_analysis(start: date | None = None, end: date | None = None,
                    _: ConsoleAccount = Depends(can_view)) -> CostAnalysis:
-    from ...cost_analysis import analyze, today
+    from ...ai.cost_analysis import analyze, today
 
     end = end or today()
     start = start or end - timedelta(days=29)

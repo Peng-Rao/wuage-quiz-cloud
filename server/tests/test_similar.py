@@ -4,10 +4,10 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app import similar
+from app.bank import similar
 from app.config import Settings
 from app.db import AiUsage, SessionLocal
-from app.similar import calibrate, combine, embed, lexical, normalize
+from app.bank.similar import calibrate, combine, embed, lexical, normalize
 
 from .fixtures import make_exam_pdf
 from .test_api import client, upload, wait_done  # noqa: F401

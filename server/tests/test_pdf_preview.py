@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.db import ParseJob, SessionLocal
 from app.main import app
-from app.storage import get_store
+from app.files.storage import get_store
 
 from .fixtures import make_exam_pdf
 from .test_auth import accounts, data, sign_in  # noqa: F401
@@ -114,7 +114,7 @@ def docx_paper(pdf_paper, monkeypatch):
         return converted["pdf"]
 
     converted = {"pdf": pdf}
-    monkeypatch.setattr("app.original_pdf.docx_to_pdf", convert)
+    monkeypatch.setattr("app.files.original_pdf.docx_to_pdf", convert)
     yield job_id, pdf, converted, calls
     for k in leftovers:
         path = store.path(k)

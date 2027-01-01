@@ -3,15 +3,15 @@ import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { TYPE_ORDER } from '@/data/mock'
+import { TYPE_ORDER } from '@/data/constants'
 import { bankApi, type BankQuery, type BankQuestion, type BankSort, type Page, type QuestionFacets } from '@/api/bank'
 import { parseApi, type SimilarQuestion } from '@/api/parse'
 import { fromBank, useBasketStore } from '@/stores/basket'
 import QuestionCard from './QuestionCard.vue'
 import SimilarDialog from '@/components/parse/SimilarDialog.vue'
 import BankEditDialog from './BankEditDialog.vue'
-import LoadingState from '@/components/LoadingState.vue'
-import Pager from '@/components/Pager.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
+import Pager from '@/components/common/Pager.vue'
 
 /** 选题结果区（章节选题、知识点选题共用）：场景 / 题型 / 难度 / 更多筛选，排序、结果内搜索、题目列表与分页 */
 const props = defineProps<{

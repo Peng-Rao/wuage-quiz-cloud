@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import type { PaperMeta } from '@/api/parse'
-import { GRADES, PAPER_TYPES, STAGES, TEXTBOOKS } from '@/data/mock'
+import { GRADES, PAPER_TYPES, STAGES, TEXTBOOKS } from '@/data/constants'
 
 const props = defineProps<{ meta: PaperMeta }>()
 const emit = defineEmits<{ change: [meta: PaperMeta] }>()

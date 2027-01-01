@@ -5,9 +5,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import ai_status
-from ..bank import commit_questions, sync_meta
-from ..auth import current_user, require_subject, scope_session
+from ..ai import status as ai_status
+from ..bank.library import commit_questions, sync_meta
+from ..accounts.auth import current_user, require_subject, scope_session
 from ..db import ParseJob, SessionLocal, get_session
 from ..schemas import (
     AnswerTask, CommitRequest, CommitResult, CreateJobRequest, DraftQuestionOut, DuplicateCheckRequest,
@@ -15,7 +15,7 @@ from ..schemas import (
 )
 from ..config import get_settings
 from ..pipeline.answer import pick_questions
-from ..usage import calls_out, job_rows, summarize
+from ..ai.usage import calls_out, job_rows, summarize
 from ..services import (
     current_school, find_duplicates, get_job, job_out, list_item, list_questions, new_job, question_out, recent_out, reset_job,
 )

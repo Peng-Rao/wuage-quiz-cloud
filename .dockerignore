@@ -10,7 +10,6 @@ dist
 server/data
 server/.env
 .env
-!.env.api
 
 # 与镜像无关的文件
 .git

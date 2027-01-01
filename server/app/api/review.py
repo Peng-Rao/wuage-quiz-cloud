@@ -3,7 +3,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth import require_subject, staff
+from ..accounts.auth import require_subject, staff
 from ..db import BankQuestion, User, get_session, utcnow
 from ..schemas import Model
 

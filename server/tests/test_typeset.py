@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.pipeline.calculator import calculate
+from app.ai.calculator import calculate
 from app.pipeline.typeset import canonical, changed_content, lint, same_content, tidy
 
 

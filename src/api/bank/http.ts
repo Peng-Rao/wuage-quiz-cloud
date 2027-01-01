@@ -1,7 +1,7 @@
-import { query, request } from '../request'
+import { query, request, requestLines } from '../request'
 import type { AnswerTask } from '../parse/types'
 import type {
-  AuditStatus, BankApi, BankQuestion, ComposeModels, ComposeResult, ComposeSessionDetail, ComposeSessionItem, Page, PaperDetail, PaperPage, QuestionFacets, TextbookVersion,
+  AuditStatus, BankApi, BankQuestion, ComposeEvent, ComposeModels, ComposeResult, ComposeSessionDetail, ComposeSessionItem, Page, PaperDetail, PaperPage, QuestionFacets, TextbookVersion,
 } from './types'
 
 export const httpBankApi: BankApi = {
@@ -28,7 +28,16 @@ export const httpBankApi: BankApi = {
     request<AnswerTask>('POST', `/api/papers/${encodeURIComponent(id)}/generate-answers`, { questionIds }),
   answerTask: (id) => request<AnswerTask | null>('GET', `/api/papers/${encodeURIComponent(id)}/answer-task`),
   listComposeModels: () => request<ComposeModels>('GET', '/api/compose/models'),
-  compose: (req) => request<ComposeResult>('POST', '/api/compose', req),
+  compose: async (req, onStep, signal) => {
+    let result: ComposeResult | undefined
+    await requestLines<ComposeEvent>('POST', '/api/compose/stream', req, (e) => {
+      if (e.type === 'step') onStep?.(e.text)
+      else if (e.type === 'error') throw new Error(e.message)
+      else if (e.type === 'result') result = e.result
+    }, signal)
+    if (!result) throw new Error('组卷中断，没有收到结果，请重试')
+    return result
+  },
   listComposeSessions: (stage, subject) =>
     request<ComposeSessionItem[]>('GET', `/api/compose/sessions?${query({ stage, subject })}`),
   getComposeSession: (id) => request<ComposeSessionDetail>('GET', `/api/compose/sessions/${encodeURIComponent(id)}`),

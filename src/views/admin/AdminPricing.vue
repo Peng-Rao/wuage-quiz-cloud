@@ -2,8 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { adminApi, type PriceStatus } from '@/api/admin'
 import type { ModelPrice, PriceTier } from '@/api/usage'
-import LoadingState from '@/components/LoadingState.vue'
-import ModalDialog from '@/components/ModalDialog.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
 import { SOURCE_LABELS, formatPercent } from '@/utils/usage'
 import { fmtTime } from './labels'
 

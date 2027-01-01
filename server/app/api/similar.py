@@ -4,8 +4,8 @@ from sqlalchemy.orm import Session
 from ..db import ParseJob, get_session
 from ..schemas import SimilarQuestion, SimilarSearchRequest
 from ..services import current_school, get_question, question_source
-from ..similar import DUPLICATE_SCORE, Match, embed, question_text, search
-from ..usage import attribute, job_subject
+from ..bank.similar import DUPLICATE_SCORE, Match, embed, question_text, search
+from ..ai.usage import attribute, job_subject
 from ..config import get_settings
 
 router = APIRouter()

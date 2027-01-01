@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..db import ModelPrice, get_session
 from ..schemas import CostAnalysis, ModelPriceOut, UsageOverview
 from ..services import current_school
-from ..usage import overview
+from ..ai.usage import overview
 
 router = APIRouter(prefix="/api/usage")
 
@@ -22,7 +22,7 @@ def usage_summary(days: int = Query(30, ge=1, le=365), s: Session = Depends(get_
 def usage_analysis(start: date | None = None, end: date | None = None,
                    s: Session = Depends(get_session)) -> CostAnalysis:
     """成本分析：start、end 为北京时间日期（含首尾），默认近 30 天；与上一个等长周期对比。"""
-    from ..cost_analysis import analyze, today
+    from ..ai.cost_analysis import analyze, today
 
     end = end or today()
     start = start or end - timedelta(days=29)
@@ -38,7 +38,7 @@ def model_prices(history: bool = False, s: Session = Depends(get_session)) -> li
     """模型单价：默认每个模型、每个来源的当前单价，history=true 时含历史记录（价格变化时新增）。
     billing 为 true 的单价用于计算成本（手动配置或当前调用平台），其余来源作为参考。"""
     from ..config import get_settings
-    from ..pricing import cost_sources
+    from ..ai.pricing import cost_sources
 
     used = set(cost_sources(get_settings()))
     q = select(ModelPrice)

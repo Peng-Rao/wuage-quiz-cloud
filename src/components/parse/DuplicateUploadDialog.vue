@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { DuplicateUpload } from '@/api/parse'
 import { STATUS_LABELS } from '@/utils/stages'
-import ModalDialog from '@/components/ModalDialog.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
 
 /** 上传的试卷以前传过（或本次选了两次）：提醒并让用户决定。关闭弹窗等同取消上传 */
 const props = defineProps<{ found: { items: DuplicateUpload[]; total: number } | null }>()

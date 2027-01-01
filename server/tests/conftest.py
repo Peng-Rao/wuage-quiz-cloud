@@ -73,7 +73,7 @@ def _db():
     from app.db import Base, engine, init_db
     Base.metadata.drop_all(engine)
     init_db()
-    from app.auth import hash_password
+    from app.accounts.auth import hash_password
     from app.db import SessionLocal, User
     with SessionLocal() as s:
         s.add(User(id="test-admin", username="test-admin", display_name="测试管理员", password_hash=hash_password("test-password-123"), role="admin", subjects=[], active=True))
@@ -83,7 +83,7 @@ def _db():
 @pytest.fixture(autouse=True)
 def _no_llm_retry_wait(monkeypatch):
     # 大模型重试的指数退避在测试中不等待
-    from app.pipeline import llm
+    from app.ai import llm
     monkeypatch.setattr(llm, "RETRY_WAIT", {"initial": 0, "max": 0, "jitter": 0})
 
 

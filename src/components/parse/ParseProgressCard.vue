@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { ParseJob } from '@/api/parse'
 import type { ParsePhase } from '@/stores/parseJob'
 import { STAGE_LABELS } from '@/utils/stages'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 
 const props = defineProps<{
   phase: ParsePhase

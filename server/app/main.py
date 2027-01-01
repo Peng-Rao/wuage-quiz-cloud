@@ -10,11 +10,11 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from . import runtime_settings
 from .api import auth, bank, batches, compose, console, review, eval, files, jobs, knowledge, questions, similar, usage
-from .auth import admin, current_user, staff
+from .accounts.auth import admin, current_user, staff
 from .config import get_settings
-from .console import ensure_root_from_env
+from .accounts.console import ensure_root_from_env
 from .db import SessionLocal, init_db
-from .knowledge_tree import seed_builtin
+from .bank.knowledge_tree import seed_builtin
 from .services import current_school
 from .worker import worker
 

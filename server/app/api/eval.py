@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import EvalRun, EvalSample, get_session
-from ..evaluation import config_snapshot, save_sample
+from ..pipeline.evaluation import config_snapshot, save_sample
 from ..pipeline import difficulty
 from ..schemas import EvalRunCreate, EvalRunOut, EvalSampleOut
 from ..services import current_school, get_job, not_found

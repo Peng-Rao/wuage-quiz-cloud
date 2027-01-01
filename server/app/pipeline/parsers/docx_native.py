@@ -23,7 +23,6 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 V = "{urn:schemas-microsoft-com:vml}"
 OFFICE = "{urn:schemas-microsoft-com:office:office}"
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
@@ -33,7 +32,6 @@ PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 MAX_FORMULA_FAIL_RATIO = 0.05
 # 全文文字少于该字数且含图片时，视为扫描件 / 截图，交给 MinerU 识别
 MIN_TEXT_CHARS = 80
-EMU_PER_PT = 12700
 
 # Symbol 字体（w:sym）常见字符
 SYMBOL_FONT = {0xB0: "°", 0xB4: "×", 0xB1: "±", 0xB3: "≥", 0xA3: "≤", 0xB9: "≠", 0xD0: "∠", 0x70: "π",

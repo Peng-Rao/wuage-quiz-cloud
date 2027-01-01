@@ -17,8 +17,8 @@ from sqlalchemy import select
 
 from ..config import get_settings
 from ..db import DraftQuestion, KnowledgeNode, KnowledgeTree, ParseJob, SessionLocal
-from ..knowledge_tree import leaves, pick_tree, search_nodes
-from .llm import LLMError, describe, prompt, structured
+from ..bank.knowledge_tree import leaves, pick_tree, search_nodes
+from ..ai.llm import LLMError, describe, prompt, structured
 from .outputs import QuestionItem, QuestionItems
 
 log = logging.getLogger(__name__)

@@ -5,9 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:api": "vite --mode api",
     "build": "vue-tsc -b && vite build",
-    "build:api": "vue-tsc -b && vite build --mode api",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b"
   },

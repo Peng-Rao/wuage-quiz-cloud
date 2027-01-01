@@ -6,10 +6,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import delete, select
 
-from app import audit
+from app.bank import audit
 from app.config import get_settings
 from app.db import AppMeta, BankQuestion, DraftQuestion, ModelPrice, ParseJob, SessionLocal, utcnow
-from app.pipeline.llm import LLMError
+from app.ai.llm import LLMError
 from app.pipeline.question_agent import Refined
 
 from .test_api import client  # noqa: F401

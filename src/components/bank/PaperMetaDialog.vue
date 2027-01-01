@@ -2,8 +2,8 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { bankApi, type PaperDetail } from '@/api/bank'
 import type { PaperMeta } from '@/api/parse'
-import { GRADES, PAPER_TYPES, STAGES, TEXTBOOKS } from '@/data/mock'
-import ModalDialog from '@/components/ModalDialog.vue'
+import { GRADES, PAPER_TYPES, STAGES, TEXTBOOKS } from '@/data/constants'
+import ModalDialog from '@/components/common/ModalDialog.vue'
 
 /** 管理员修改试卷属性：保存后同步到原卷解析结果与本卷已入库的题 */
 const props = defineProps<{ paper: PaperDetail | null }>()

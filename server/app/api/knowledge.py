@@ -2,11 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth import staff, require_subject
-from ..bank import knowledge_counts
+from ..accounts.auth import staff, require_subject
+from ..bank.library import knowledge_counts
 from ..services import get_job
 from ..db import KnowledgeNode, KnowledgeTree, get_session
-from ..knowledge_tree import TreeImportError, delete_tree, import_tree, parse_csv, parse_json, pick_tree, search_nodes, tree_json
+from ..bank.knowledge_tree import TreeImportError, delete_tree, import_tree, parse_csv, parse_json, pick_tree, search_nodes, tree_json
 from ..schemas import KnowledgeNodeHit, KnowledgeTreeDetail, KnowledgeTreeImport, KnowledgeTreeOut
 from ..services import current_school, not_found
 

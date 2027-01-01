@@ -749,7 +749,7 @@ class EvalRunOut(Model):
 SimilarQuestion.model_rebuild()
 
 
-# ---------------- AI 组卷（Demo） ----------------
+# ---------------- AI 组卷 ----------------
 
 class ComposeMessage(Model):
     role: Literal["user", "assistant"]
@@ -807,6 +807,8 @@ class ComposeResult(Model):
     focus: list[ComposeFocus]
     # 题库不足等提示
     gaps: list[str]
+    # Agent 依次做了什么
+    steps: list[str] = []
     # 需求是否由大模型理解；未配置或调用失败时为 false（按关键词匹配知识点）
     ai: bool
     model: str | None = None

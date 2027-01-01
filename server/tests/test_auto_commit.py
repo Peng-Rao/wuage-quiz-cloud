@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import select
 
-from app.bank import review_reasons
+from app.bank.library import review_reasons
 from app.config import get_settings
 from app.db import BankQuestion, DraftQuestion, ParseJob, SessionLocal
 
@@ -98,7 +98,7 @@ def test_auto_commit_disabled_keeps_drafts(client, monkeypatch):  # noqa: F811
 
 
 def test_rule_only_split_is_not_auto_committed():
-    from app.bank import auto_commit
+    from app.bank.library import auto_commit
 
     with SessionLocal() as db:
         job = ParseJob(id="ruleonly0000001", school_id="demo", file_name="规则拆题.docx", file_count=1, file_size=1,

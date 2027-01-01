@@ -3,7 +3,7 @@
 最终系数 = 校准( AI_WEIGHT × 大模型评估 + (1 − AI_WEIGHT) × 基线 )：
 - 基线：按题型与题位估算，同一题型中越靠后越难（国内试卷的普遍编排习惯），拆题时写入；
 - 大模型评估：与知识点标注同一次调用给出；未启用知识点标注时单独评估；
-- 校准：评测时用老师调整过的难度拟合 y = a·x + b（见 app/evaluation.py），保存在 app_meta。
+- 校准：评测时用老师调整过的难度拟合 y = a·x + b（见 app/pipeline/evaluation.py），保存在 app_meta。
 """
 
 import json
@@ -14,7 +14,7 @@ from sqlalchemy import select, text
 
 from ..config import get_settings
 from ..db import AppMeta, DraftQuestion, SessionLocal, engine
-from .llm import LLMError, describe, prompt
+from ..ai.llm import LLMError, describe, prompt
 from .segment import Question
 
 log = logging.getLogger(__name__)

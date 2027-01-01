@@ -1,7 +1,7 @@
 """学校别名合并与分校、附属学校的区分。"""
 import pytest
 
-from app.bank import REGULAR_SCHOOLS
+from app.bank.library import REGULAR_SCHOOLS
 from app.db import SessionLocal
 from app.pipeline.classify import clean_school, rule_classify, rule_school
 

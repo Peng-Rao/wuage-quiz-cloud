@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { SimilarQuestion } from '@/api/parse'
-import ModalDialog from '@/components/ModalDialog.vue'
-import MathText from '@/components/MathText.vue'
-import LoadingState from '@/components/LoadingState.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
+import MathText from '@/components/common/MathText.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { useAppStore } from '@/stores/app'
 import { layoutOf, optionCols, optionLabel } from '@/utils/subject'
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { SourceImage } from '@/api/parse'
-import ModalDialog from '@/components/ModalDialog.vue'
-import LoadingState from '@/components/LoadingState.vue'
-import LazyImg from '@/components/LazyImg.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
+import LazyImg from '@/components/common/LazyImg.vue'
 import { ref } from 'vue'
 
 defineProps<{ title: string; images: SourceImage[] | null }>()

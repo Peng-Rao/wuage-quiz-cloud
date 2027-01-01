@@ -33,7 +33,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import get_settings  # noqa: E402
-from app.knowledge_tree import match_score  # noqa: E402
+from app.bank.knowledge_tree import match_score  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CHAPTER_DIR = ROOT / "app" / "data" / "chapters"
@@ -258,7 +258,7 @@ SYSTEM = (
 
 
 async def llm_map(book: str, chapters: list[dict], leaves: list[tuple[str, str]], names: set[str], settings) -> dict[str, list[str]]:  # noqa: ANN001
-    from app.pipeline.llm import chat_json
+    from app.ai.llm import chat_json
 
     by_module: dict[str, list[str]] = {}
     for m, leaf in leaves:

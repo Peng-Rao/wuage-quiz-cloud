@@ -19,8 +19,8 @@ import httpx
 
 from ...config import Settings
 from ..ir import Block, BlockType, ParsedDocument
-from ... import usage as usage_log
-from ..llm import describe
+from ...ai import usage as usage_log
+from ...ai.llm import describe
 from .base import ParserFailed, ParserUnavailable, ProgressFn, SourceFile
 
 # 页眉、页脚、页码、边注等不参与拆题

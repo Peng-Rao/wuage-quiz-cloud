@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { request } from '@/api/request'
 import { useAppStore } from './app'
-import { STAGES } from '@/data/mock'
+import { STAGES } from '@/data/constants'
 
 export interface User {
   id: string

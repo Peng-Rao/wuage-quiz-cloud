@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from ..config import Settings
 from ..db import BankQuestion, DraftQuestion, ParseBlock, ParseJob, SessionLocal
-from .llm import LLMError, prompt, structured
+from ..ai.llm import LLMError, prompt, structured
 from .outputs import SheetKind, SheetMatch, SheetOutput
 from .segment import COMPACT_ANSWER_RE, IMAGE_MARK, Q_START_RE, Unit, join_lines, split_inline_answer
 from .typeset import canonical

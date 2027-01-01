@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { nextTick, reactive, ref, watch } from 'vue'
 import { QUESTION_TYPES, parseApi, type DraftQuestion, type DraftQuestionPatch, type KnowledgeNodeHit, type QuestionType } from '@/api/parse'
-import ModalDialog from '@/components/ModalDialog.vue'
-import MathText from '@/components/MathText.vue'
-import FormulaEditor from '@/components/FormulaEditor.vue'
+import ModalDialog from '@/components/common/ModalDialog.vue'
+import MathText from '@/components/common/MathText.vue'
+import FormulaEditor from '@/components/common/FormulaEditor.vue'
 import { MATH_RE, mathAt } from '@/utils/math'
 
 /** 草稿题与已入库的题共用：只用到可编辑的字段 */

@@ -9,15 +9,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import Field, field_validator
 from sqlalchemy import delete, func, select
 
-from ...auth import check_origin, hash_password, token_hash, verify_password
+from ...accounts.auth import check_origin, hash_password, token_hash, verify_password
 from ...config import get_settings
-from ...console import (
+from ...accounts.console import (
     COOKIE, COOKIE_PATH, PERMISSIONS, audit, console_account, normalize_email, root,
 )
 from ...db import (
     AiUsage, BankQuestion, ConsoleAccount, ConsoleAudit, ConsoleSession, LoginSession, LoginThrottle, ParseJob,
     SessionLocal, User, utcnow,
 )
+from ...pipeline.classify import ALL_SUBJECTS
 from ...schemas import Model, UtcDatetime
 from ..auth import DUMMY_HASH, ONLINE_WINDOW
 
@@ -171,6 +172,15 @@ def permissions(_: ConsoleAccount = Depends(console_account)) -> dict[str, str]:
     return PERMISSIONS
 
 
+@router.get("/subjects", response_model=list[str])
+def subjects(_: ConsoleAccount = Depends(console_account)):
+    """已有试卷的学科，按固定顺序；用于授权、筛选时不列出没有试卷的学科。"""
+    subject = ParseJob.meta["subject"].as_string()
+    with SessionLocal() as s:
+        found = set(s.scalars(select(subject).where(ParseJob.status == "done", ParseJob.kind.is_(None)).distinct()))
+    return [x for x in ALL_SUBJECTS if x in found]
+
+
 @router.post("/accounts", response_model=AccountOut, status_code=201)
 def create_account(body: AccountCreate, actor: ConsoleAccount = Depends(root)):
     with SessionLocal() as s:
@@ -253,9 +263,9 @@ def audit_log(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)
 
 @router.get("/overview")
 def overview(_: ConsoleAccount = Depends(console_account)) -> dict[str, Any]:
-    from ...cost_analysis import today
-    from ...pricing import BEIJING
-    from ...usage import summarize
+    from ...ai.cost_analysis import today
+    from ...ai.pricing import BEIJING
+    from ...ai.usage import summarize
     from ...worker import worker
 
     now = utcnow()

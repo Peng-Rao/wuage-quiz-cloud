@@ -6,10 +6,10 @@ import httpx
 import pytest
 from sqlalchemy import delete
 
-from app import ai_status
+from app.ai import status as ai_status
 from app.config import get_settings
 from app.db import AppMeta, ParseJob, SessionLocal
-from app.pipeline import llm
+from app.ai import llm
 from app.worker import worker
 
 from .llm_fakes import completion, mock_llm

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { adminApi, type SettingField } from '@/api/admin'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { SOURCE_TEXT, fmtTime } from './labels'
 
 const fields = ref<SettingField[] | null>(null)

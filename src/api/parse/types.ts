@@ -1,7 +1,7 @@
 /**
  * 试卷解析接口契约（P0）
  *
- * 前端 mock 与后端实现共用这一份定义，字段变更需同步 docs/ai-parse-api.md。
+ * 与后端 server/app/schemas.py 一致，字段变更需同步 docs/ai-parse-api.md。
  * 所有时间为 ISO 8601 字符串；bbox 为相对页面宽高归一化的 [x0, y0, x1, y1]（0–1）。
  */
 
@@ -14,8 +14,7 @@ export type QuestionType = (typeof QUESTION_TYPES)[number]
 export type ParserName = 'mineru_cloud' | 'mineru_local' | 'lite'
 
 /** 流水线阶段，顺序即执行顺序 */
-export const PARSE_STAGES = ['ocr', 'classify', 'segment', 'agent', 'knowledge', 'difficulty', 'dedupe'] as const
-export type ParseStage = (typeof PARSE_STAGES)[number]
+export type ParseStage = 'ocr' | 'classify' | 'segment' | 'agent' | 'knowledge' | 'difficulty' | 'dedupe'
 
 export type JobStatus = 'uploading' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 export type StageStatus = 'pending' | 'running' | 'done' | 'skipped' | 'failed'

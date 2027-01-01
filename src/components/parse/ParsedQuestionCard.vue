@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import LazyImg from '@/components/LazyImg.vue'
+import LazyImg from '@/components/common/LazyImg.vue'
 import { computed, ref, watch } from 'vue'
 import type { DraftQuestion } from '@/api/parse'
-import { coefToDiff, type Difficulty } from '@/data/mock'
-import AnalysisText from '@/components/AnalysisText.vue'
-import MathText from '@/components/MathText.vue'
-import MaterialText from '@/components/MaterialText.vue'
+import { coefToDiff, type Difficulty } from '@/data/constants'
+import AnalysisText from '@/components/common/AnalysisText.vue'
+import MathText from '@/components/common/MathText.vue'
+import MaterialText from '@/components/common/MaterialText.vue'
 import { optionCols, optionLabel, provideSubject } from '@/utils/subject'
 import { useAppStore } from '@/stores/app'
 

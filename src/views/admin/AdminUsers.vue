@@ -2,11 +2,10 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { adminApi, type ConsoleUser } from '@/api/admin'
 import { ROLE_NAMES, type User } from '@/stores/auth'
-import { STAGES } from '@/data/mock'
-import LoadingState from '@/components/LoadingState.vue'
+import LoadingState from '@/components/common/LoadingState.vue'
 import { ago, fmtTime } from './labels'
+import { useSubjects } from './subjects'
 
-const SUBJECTS = [...new Set(Object.values(STAGES).flat())]
 const users = ref<ConsoleUser[] | null>(null)
 const loadError = ref('')
 const now = ref(Date.now())
@@ -18,6 +17,9 @@ const busy = ref(false)
 const error = ref('')
 const message = ref('')
 const form = reactive({ username: '', displayName: '', password: '', role: 'member' as User['role'], subjects: [] as string[], active: true })
+/** 打开表单时已有的授权：取消勾选后仍然列出，便于改回 */
+const granted = computed(() => selected.value?.subjects ?? [])
+const subjects = useSubjects(() => granted.value)
 
 async function load() {
   try { users.value = await adminApi.users(); now.value = Date.now(); loadError.value = '' }
@@ -102,7 +104,7 @@ onUnmounted(() => { clearInterval(timer); document.removeEventListener('visibili
           <label>姓名<input v-model="form.displayName" required maxlength="64"></label>
           <label>{{ editing ? '重置密码（留空保留原密码）' : '初始密码' }}<input v-model="form.password" type="password" autocomplete="new-password" :required="!editing" minlength="10" maxlength="128" placeholder="至少 10 位"></label>
           <label>角色<select v-model="form.role"><option v-for="(name, key) in ROLE_NAMES" :key="key" :value="key">{{ name }}</option></select></label>
-          <fieldset v-if="form.role !== 'admin'" class="subjects"><legend>授权学科（至少一个）</legend><label v-for="s in SUBJECTS" :key="s" class="check"><input v-model="form.subjects" type="checkbox" :value="s">{{ s }}</label></fieldset>
+          <fieldset v-if="form.role !== 'admin'" class="subjects"><legend>授权学科（至少一个）</legend><label v-for="s in subjects" :key="s" class="check"><input v-model="form.subjects" type="checkbox" :value="s">{{ s }}</label></fieldset>
           <label class="check"><input v-model="form.active" type="checkbox">启用账号</label>
           <p v-if="error" class="adm-error" role="alert">{{ error }}</p>
           <p v-if="message" class="adm-ok" role="status">{{ message }}</p>

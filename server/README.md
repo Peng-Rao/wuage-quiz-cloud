@@ -16,7 +16,7 @@ docker compose up -d db redis   # 在仓库根目录执行；PostgreSQL 本机 5
 cd server
 uv sync
 cp .env.example .env            # 填写 MINERU_TOKEN、LLM_*（可先不填）
-uv run python -m app.create_admin admin  # 首次创建管理员，交互输入密码
+uv run python -m app.cli.create_admin admin  # 首次创建管理员，交互输入密码
 uv run uvicorn app.main:app --port 8000 --reload
 ```
 
@@ -27,7 +27,7 @@ uv run uvicorn app.main:app --port 8000 --reload
 
 ## 大模型调用（LangChain）
 
-所有大模型步骤（试卷分类、拆题、知识点标注、难度评估、AI 解答含看图、AI 组卷）都经过 `app/pipeline/llm.py`：
+所有大模型步骤（试卷分类、拆题、知识点标注、难度评估、AI 解答含看图、AI 组卷）都经过 `app/ai/llm.py`：
 
 - 模型为 `langchain-openai` 的 `ChatOpenAI`，接 OpenAI 兼容接口，流式输出并返回用量。
 - 失败分类：Key 无效直接报错；额度用完、请求被拒（如模型名错误）不重试；网络中断、超时、5xx、限流按指数退避重试（默认共 3 次）。
@@ -47,7 +47,7 @@ uv run uvicorn app.main:app --port 8000 --reload
 - `POST /api/bank/review`：管理员/组长提交 `{questionIds, ownerId, approved}`，最多 100 题。
 - `PATCH /api/bank/questions/{id}`：仅管理员，直接修改已入库的题（字段同草稿题编辑），同步到原卷草稿题；审核与归属不变。
 - `PUT /api/papers/{id}/meta`：仅管理员，修改试卷属性（字段同 `PUT /api/parse-jobs/{id}/meta`，学段与学科不能为空），同步到原卷与本卷已入库的题；改了学科的题撤销审核。返回试卷详情。
-- `POST /api/compose`：AI 组卷，仅管理员/组长；提交 `{stage, subject, total, difficulty, messages}`（完整对话），组长只能为授权学科组卷，候选题同样受数据权限过滤。
+- `POST /api/compose/stream`：AI 组卷，仅管理员/组长；提交 `{stage, subject, total, difficulty, messages, sessionId?}`（完整对话），组长只能为授权学科组卷，候选题同样受数据权限过滤。返回 `application/x-ndjson`，每行一个 `{type: "step", text}`、`{type: "result", result}` 或 `{type: "error", message}`，空行为心跳；客户端断开即停止，不保存。
 - 上传创建任务时 `options.subject` 为当前学科，组长必填且必须属于授权学科。上传凭证绑定创建者，不能复用他人的上传文件。
 - 历史题目不会自动开放给普通用户，需在试卷详情重新审核并分配。
 
@@ -58,7 +58,7 @@ uv run uvicorn app.main:app --port 8000 --reload
 独立于题库账号的运维后台：后台账号用**邮箱 + 密码**登录（Cookie `quiz_console`，只发往 `/api/admin`），题库账号无法访问后台，反之亦然。
 
 ```bash
-uv run python -m app.create_root root@example.com   # 创建 root 账号，交互输入密码
+uv run python -m app.cli.create_root root@example.com   # 创建 root 账号，交互输入密码
 ```
 
 也可在首次启动前设置 `CONSOLE_ROOT_EMAIL` / `CONSOLE_ROOT_PASSWORD`：还没有 root 时自动创建，之后可删除这两个变量。
@@ -126,19 +126,20 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 | `app/pipeline/parsers/router.py` | 引擎链与降级 |
 | `app/pipeline/docx_pdf.py` | 本地解析的 Word 用 LibreOffice 转 PDF 生成原图页面，按文字在 PDF 中定位各版面单元的页码与区域（图片取前后文字之间的 PDF 图片，公式等沿用相邻单元）；未安装 LibreOffice 或转换失败时没有原图，不影响解析 |
 | `app/pipeline/segment.py` | 大题标题 / 题号 / 选项 / 分值 / 卷末答案的规则切分；大模型分组校验 |
-| `app/pipeline/agent.py` | Agent 循环：工具调用、提交校验与退回、步数与时间上限 |
+| `app/ai/agent.py` | Agent 循环：工具调用、提交校验与退回、步数与时间上限 |
+| `app/compose/agent.py` | 组卷 Agent：主 Agent 定蓝图、检查与修改，各大题的选题 Agent 并行挑题；修改都经过 `draft.py` 校验 |
 | `app/pipeline/structure_agent.py` | 审卷 Agent：拆题有疑点时查看原文与原卷页面，调整单元归属 |
 | `app/pipeline/question_agent.py` | 题目 Agent：排版、作答与独立复核、讲解；工具为查看原文、查看原卷、计算 |
 | `app/pipeline/typeset.py` | 排版校验：内容是否与原文一致、LaTeX 能否正确显示 |
-| `app/audit.py` | 题库巡检：每天空闲时段抽查并修正已入库的题 |
+| `app/bank/audit.py` | 题库巡检：每天空闲时段抽查并修正已入库的题 |
 | `app/pipeline/classify.py` | 试卷分类 |
-| `app/pipeline/llm.py` | OpenAI 兼容 `/chat/completions` 客户端（JSON 输出） |
+| `app/ai/llm.py` | OpenAI 兼容 `/chat/completions` 客户端（JSON 输出） |
 | `app/worker.py` | 任务队列：未配置 Redis 时为进程内队列；配置后为 Redis Streams 消费组（去重、续约、失联接手、启动时补排），`python -m app.worker` 启动独立 Worker |
-| `app/storage.py` | 文件存储：本地磁盘、腾讯云 COS、阿里云 OSS |
+| `app/files/storage.py` | 文件存储：本地磁盘、腾讯云 COS、阿里云 OSS |
 
 ### 知识树、难度模型与评测（P2）
 
-- `app/knowledge_tree.py`：知识树导入（JSON / CSV）、内置知识树同步（`app/data/knowledge/`）、按试卷选树、节点检索。
+- `app/bank/knowledge_tree.py`：知识树导入（JSON / CSV）、内置知识树同步（`app/data/knowledge/`）、按试卷选树、节点检索。
 - `scripts/build_knowledge_trees.py`：由《基础学科知识点总纲》生成 23 个学段学科的内置知识树：
 
   ```bash
@@ -146,11 +147,11 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
   ```
 - `app/pipeline/knowledge.py`：按知识树标注知识点（小树整表选择 / 大树检索候选后选择 / 无树自由生成），同一次调用评估难度。
 - `app/pipeline/difficulty.py`：大模型评估与基线加权，可用评测拟合的校准直线修正。
-- `app/evaluation.py`：以核对结果为标准答案重新解析并计算指标；页面在「试卷解析 › 解析评测」。
+- `app/pipeline/evaluation.py`：以核对结果为标准答案重新解析并计算指标；页面在「试卷解析 › 解析评测」。
 
 ### 校本题库选题与试卷库
 
-- `app/chapters.py`：内置教材章节目录（`app/data/chapters/*.json`，版本 → 册 → 章 → 节），每节的 `knowledge` 为对应的知识点名称；
+- `app/bank/chapters.py`：内置教材章节目录（`app/data/chapters/*.json`，版本 → 册 → 章 → 节），每节的 `knowledge` 为对应的知识点名称；
   按章节筛选时，题目知识点（含各级上级名称）属于该节 `knowledge` 的即归入该节，题目无需单独标注章节。
 - `scripts/crawl_textbooks.py`：从国家中小学智慧教育平台（同步课堂）抓取厦门市现用版本的教材目录并生成上述文件，只取目录标题；
   版本清单见脚本中的 `XIAMEN`，依据《厦门市小初高教材 PDF 检索与下载入口》。每节对应的知识点保留手工校订与大模型结果，其余用大模型
@@ -161,7 +162,7 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
   uv run python scripts/crawl_textbooks.py --offline --only 高中数学  # 只用缓存重新生成某学科
   ```
 
-- `app/bank.py`：按学段学科、知识点（含下级，节点 id 或路径匹配）、题型、难度、试卷类型、年份、关键词检索入库题；
+- `app/bank/library.py`：按学段学科、知识点（含下级，节点 id 或路径匹配）、题型、难度、试卷类型、年份、关键词检索入库题；
   知识树各节点的题数；按解析任务聚合的试卷库（含年级、学科等 facets）。
 - 普通题库查询在数据库中计数和分页；知识点、试卷类型、年份、关键词等复杂筛选每批读取 200 行必要字段，
   只加载当前页的完整题目。单校题量达到数万后，仍需改为「题目—知识点」关联表和数据库索引，减少扫描时间。
@@ -171,7 +172,7 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 
 ### 相似题与批量解析
 
-- `app/similar.py`：字面 + 可选语义相似度；解析时查重，核对页与 `/api/similar/search` 查询相似题。
+- `app/bank/similar.py`：字面 + 可选语义相似度；解析时查重，核对页与 `/api/similar/search` 查询相似题。
 - `app/api/batches.py`：批量上传，每份试卷一个任务，由 worker 并发处理（Worker 数 × `WORKER_CONCURRENCY`）；支持取消与重试。
 
 ### AI 生成答案
@@ -185,23 +186,23 @@ uv run python -m app.create_root root@example.com   # 创建 root 账号，交�
 
 ### AI 用量与成本
 
-每次大模型 / MinerU 调用写入 `ai_usage` 表（`app/usage.py`），失败的调用也会记录；被服务端直接拒绝的请求
+每次大模型 / MinerU 调用写入 `ai_usage` 表（`app/ai/usage.py`），失败的调用也会记录；被服务端直接拒绝的请求
 （HTTP 4xx，如额度用完、限流）不计费，用量记 0。费用在调用时按当时的单价计算并写入；当时还没有单价的调用，在下次抓取单价后自动补算
-（也可 `uv run python -m app.pricing --backfill`）。单价请以厂商官网为准；没有单价的调用只统计 tokens 与页数。
+（也可 `uv run python -m app.ai.pricing --backfill`）。单价请以厂商官网为准；没有单价的调用只统计 tokens 与页数。
 
 ### 自动入库与题库巡检
 
 题目不完整、题干为空、公式未识别、缺少答案、疑似重复的题留作草稿，规则拆题的试卷整卷留作草稿，其余自动入库，没有逐题审阅。
 答案存疑的题带提示（`answer_note`）入库，由巡检优先复查。
 
-巡检（`app/audit.py`）每天一次，由网页服务排队、Worker 执行：
+巡检（`app/bank/audit.py`）每天一次，由网页服务排队、Worker 执行：
 
 - 时段：`AUDIT_START_HOUR`–`AUDIT_END_HOUR` 内，且不在计费模型的高峰时段（取自 `model_price`）；到时未查完的留到第二天。
 - 顺序：答案有疑问的 → 从未巡检的（识别可靠程度低的在前）→ 最久未巡检的；每题至少间隔 `AUDIT_INTERVAL_DAYS` 天。
 - 修正：AI 答案只有两次独立作答一致时才替换；原卷答案不替换；老师审核或修改过的题只整理排版。改动前的内容可由管理员恢复，恢复后不再巡检。
 
 ```bash
-uv run python -m app.audit --limit 5 --now   # 立即巡检 5 道，不受时段限制
+uv run python -m app.bank.audit --limit 5 --now   # 立即巡检 5 道，不受时段限制
 ```
 
 ## 测试
@@ -246,7 +247,7 @@ uv run pytest
 `EMBEDDING_PROVIDER=multimodal`、`EMBEDDING_MODEL=kinfra-vl-embedding-8b` 调用 TokenHub 的
 `/v1/embeddings/multimodal`（地址与 Key 默认沿用 `LLM_BASE_URL` / `LLM_API_KEY`）。该接口每次请求只返回一条向量，
 按 `EMBEDDING_CONCURRENCY`（默认 4）并发请求，限流或服务端错误时自动重试。向量固定 4096 维，超过 pgvector HNSW 的
-2000 维上限，`app.search_indexes` 改为对二值量化向量（`binary_quantize`，汉明距离）建 HNSW 索引召回，再按原向量余弦精排。
+2000 维上限，`app.cli.search_indexes` 改为对二值量化向量（`binary_quantize`，汉明距离）建 HNSW 索引召回，再按原向量余弦精排。
 迁移步骤与下文相同（迁移字段 → 回填 → 建索引），无需安装 embeddings extra。
 
 ### 本地 Hugging Face 嵌入与 pgvector
@@ -258,8 +259,8 @@ Linux 的 PyTorch 使用 CPU wheel，避免下载 CUDA 运行库。每个启用�
 1. 构建镜像：`EMBEDDINGS_EXTRA=1 docker compose build app`。
 2. 在 `server/.env` 设置 `EMBEDDING_PROVIDER=huggingface`、`EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`。
 3. 将 PostgreSQL 17 服务更新到 compose 中的 pgvector 镜像。升级前先备份数据库，并暂停应用和 Worker 写入。
-4. 用新镜像执行 `python -m app.embedding_backfill --migrate-only`，把三个表的 JSON 向量转为 pgvector，保留已有值；迁移可重复执行。
-5. 启动服务后，执行 `python -m app.embedding_backfill` 回填正式题库；可用 `--school-id` 限定学校。
+4. 用新镜像执行 `python -m app.cli.embedding_backfill --migrate-only`，把三个表的 JSON 向量转为 pgvector，保留已有值；迁移可重复执行。
+5. 启动服务后，执行 `python -m app.cli.embedding_backfill` 回填正式题库；可用 `--school-id` 限定学校。
 
 回填按 `EMBEDDING_BATCH` 分批提交；同模型已有向量跳过，失败后重跑即可。
 可用 `--after-id` / `--before-id` 限定 ID 范围（均不包含边界），将互不重叠的区间分给多个进程并行回填。
@@ -287,19 +288,19 @@ pg_trgm GiST 文字近邻召回，每路默认 200 条（`SIMILAR_CANDIDATES`）
 4. 整卷满分「试卷满分：150 分」：总分仍偏高时，按比例下调未在试卷上标注的分值（总分偏低时不放大）。
 
 福建初中数学试卷多数只在解答题标题写「共 86 分」，此前解答题都按默认 12 分计，总分为 172 分。
-已解析的试卷用 `python -m app.rescore` 重算：默认只统计将改动的题，`--apply` 写入草稿题与正式题库
+已解析的试卷用 `python -m app.cli.rescore` 重算：默认只统计将改动的题，`--apply` 写入草稿题与正式题库
 （入库后改过分值的题不覆盖），`--job ID` 只处理指定任务。
 
 ### Word 试卷原图补生成
 
 镜像内置 LibreOffice 后，新解析的 Word 试卷自动生成原图。此前本地解析的 Word 试卷没有页面图，「查看原图」为空，
-在 app 容器运行 `python -m app.docx_pages` 补生成：逐份转换、渲染页面图，并按实际位置更新版面单元、题目的原图区域与页码
+在 app 容器运行 `python -m app.cli.docx_pages` 补生成：逐份转换、渲染页面图，并按实际位置更新版面单元、题目的原图区域与页码
 （同步正式题库的原卷页码）。已有页面图的任务跳过，失败可重跑；`--job ID` 只处理指定任务，`--limit N` 限制份数，
 `--force` 重新生成。LibreOffice 在同一进程内逐份转换，每份数秒。
 
 ### 相似题索引升级
 
-更新代码后，在 app 容器运行 `python -m app.search_indexes`。
+更新代码后，在 app 容器运行 `python -m app.cli.search_indexes`。
 此命令回填题库与草稿的 `search_text`，并使用 `CREATE INDEX CONCURRENTLY` 在线创建索引：
 
 - 文字召回：两张题目表的 GiST trigram 索引。

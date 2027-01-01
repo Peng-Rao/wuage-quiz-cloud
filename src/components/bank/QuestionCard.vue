@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import LazyImg from '@/components/LazyImg.vue'
+import LazyImg from '@/components/common/LazyImg.vue'
 import { computed, ref } from 'vue'
-import { coefToDiff } from '@/data/mock'
+import { coefToDiff } from '@/data/constants'
 import type { BankQuestion } from '@/api/bank'
 import { dateLabel, shortSource } from '@/utils/source'
 import { plainText } from '@/utils/math'
 import { noSep, optionCols, optionLabel, provideSubject } from '@/utils/subject'
 import { useAppStore } from '@/stores/app'
-import AnalysisText from '@/components/AnalysisText.vue'
-import MathText from '@/components/MathText.vue'
-import MaterialText from '@/components/MaterialText.vue'
+import AnalysisText from '@/components/common/AnalysisText.vue'
+import MathText from '@/components/common/MathText.vue'
+import MaterialText from '@/components/common/MaterialText.vue'
 
 /** 选题结果中的一道题：来源简写、题型 | 难度 | 知识点、题干，底部为来源与操作 */
 const props = defineProps<{

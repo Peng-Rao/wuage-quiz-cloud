@@ -133,6 +133,8 @@ export const adminApi = {
   unpublishExam: (id: string) => request<{ removed: number }>('POST', `${A}/exams/${id}/unpublish`),
   deleteExam: (id: string) => request<void>('DELETE', `${A}/exams/${id}`),
 
+  /** 已有试卷的学科 */
+  subjects: () => request<string[]>('GET', `${A}/subjects`),
   users: () => request<ConsoleUser[]>('GET', `${A}/users`),
   saveUser: (id: string, body: Record<string, unknown>) =>
     request<User>(id ? 'PUT' : 'POST', id ? `${A}/users/${id}` : `${A}/users`, body),

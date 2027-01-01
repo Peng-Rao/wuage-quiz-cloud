@@ -3,7 +3,7 @@ import json
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.knowledge_tree import match_score, parse_csv, pick_tree
+from app.bank.knowledge_tree import match_score, parse_csv, pick_tree
 
 from .test_api import client  # noqa: F401
 
@@ -82,7 +82,7 @@ def test_builtin_trees_cover_all_subjects(client):  # noqa: F811
 def test_seed_builtin_updates_changed_and_removes_stale(tmp_path, monkeypatch):
     import json as _json
 
-    from app import knowledge_tree as kt
+    from app.bank import knowledge_tree as kt
     from app.db import KnowledgeTree
 
     school = "seed-test"

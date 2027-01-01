@@ -9,7 +9,8 @@ from sqlalchemy import delete, select
 
 from app.config import get_settings
 from app.db import DraftQuestion, ParseBlock, ParseJob, SessionLocal
-from app.pipeline import answer_sheet, llm, run
+from app.pipeline import answer_sheet, run
+from app.ai import llm
 from app.pipeline.answer_sheet import Paper, maybe_sheet, name_score, read_sheet
 from app.pipeline.ir import Block, ParsedDocument
 from app.pipeline.segment import Unit

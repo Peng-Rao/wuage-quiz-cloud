@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import BankQuestion, DraftQuestion, ParseJob, SessionLocal
-from ..usage import current_job
-from .llm import LLMError, describe, prompt, structured
+from ..ai.usage import current_job
+from ..ai.llm import LLMError, describe, prompt, structured
 from .outputs import AnswerOutput
 from .vision import image_inputs
 
